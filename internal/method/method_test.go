@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -751,8 +752,8 @@ func TestHandleConfiguration_DropPrivileges_DefaultUser(t *testing.T) {
 	if err != nil {
 		t.Fatalf("handleConfiguration: %v", err)
 	}
-	if sawUser != "" {
-		t.Fatalf("expected empty user (defaulting to _apt), got %q", sawUser)
+	if sawUser != "_apt" {
+		t.Fatalf("expected default sandbox user _apt, got %q", sawUser)
 	}
 	if sawCacheDir != config.DefaultCacheDir {
 		t.Fatalf("expected DefaultCacheDir %q, got %q", config.DefaultCacheDir, sawCacheDir)
@@ -788,6 +789,79 @@ func TestHandleConfiguration_DropPrivileges_ConfiguredUser(t *testing.T) {
 	}
 }
 
+func TestHandleConfiguration_DropPrivileges_EmptyUser_Skips(t *testing.T) {
+	var out bytes.Buffer
+	m := New(strings.NewReader(""), &out, nil)
+	calls := 0
+	m.dropPrivs = func(user, cacheDir string) error {
+		calls++
+		return nil
+	}
+
+	err := m.handleConfiguration(&aptmsg.Message{
+		Code:        codeConfiguration,
+		Description: "Configuration",
+		Headers: []aptmsg.Header{
+			aptmsg.H("Config-Item", "APT::Sandbox::User="),
+		},
+	})
+	if err != nil {
+		t.Fatalf("handleConfiguration: %v", err)
+	}
+	if calls != 0 {
+		t.Fatalf("expected privilege drop to be skipped for empty user, got %d calls", calls)
+	}
+}
+
+func TestHandleConfiguration_DropPrivileges_RootUser_Skips(t *testing.T) {
+	var out bytes.Buffer
+	m := New(strings.NewReader(""), &out, nil)
+	calls := 0
+	m.dropPrivs = func(user, cacheDir string) error {
+		calls++
+		return nil
+	}
+
+	err := m.handleConfiguration(&aptmsg.Message{
+		Code:        codeConfiguration,
+		Description: "Configuration",
+		Headers: []aptmsg.Header{
+			aptmsg.H("Config-Item", "APT::Sandbox::User=root"),
+		},
+	})
+	if err != nil {
+		t.Fatalf("handleConfiguration: %v", err)
+	}
+	if calls != 0 {
+		t.Fatalf("expected privilege drop to be skipped for root user, got %d calls", calls)
+	}
+}
+
+func TestHandleConfiguration_DropPrivileges_DebugNoDropPrivs_Skips(t *testing.T) {
+	var out bytes.Buffer
+	m := New(strings.NewReader(""), &out, nil)
+	calls := 0
+	m.dropPrivs = func(user, cacheDir string) error {
+		calls++
+		return nil
+	}
+
+	err := m.handleConfiguration(&aptmsg.Message{
+		Code:        codeConfiguration,
+		Description: "Configuration",
+		Headers: []aptmsg.Header{
+			aptmsg.H("Config-Item", "Debug::NoDropPrivs=true"),
+			aptmsg.H("Config-Item", "APT::Sandbox::User=_apt"),
+		},
+	})
+	if err != nil {
+		t.Fatalf("handleConfiguration: %v", err)
+	}
+	if calls != 0 {
+		t.Fatalf("expected privilege drop to be skipped when Debug::NoDropPrivs=true, got %d calls", calls)
+	}
+}
+
 func TestHandleConfiguration_DropPrivileges_CalledOnlyOnce(t *testing.T) {
 	var out bytes.Buffer
 	m := New(strings.NewReader(""), &out, nil)
@@ -816,6 +890,10 @@ func TestHandleConfiguration_DropPrivileges_Failure_Emits401(t *testing.T) {
 	input := "601 Configuration\nConfig-Item: APT::Sandbox::User=invalid-user\n\n"
 	var out bytes.Buffer
 	m := New(strings.NewReader(input), &out, nil)
+	var diedCode int
+	m.SetDie(func(code int) {
+		diedCode = code
+	})
 	m.dropPrivs = func(user, cacheDir string) error {
 		return fmt.Errorf("user %q not found", user)
 	}
@@ -823,6 +901,12 @@ func TestHandleConfiguration_DropPrivileges_Failure_Emits401(t *testing.T) {
 	err := m.Run(context.Background())
 	if err == nil {
 		t.Fatal("expected error from Run on drop privileges failure")
+	}
+	if !errors.Is(err, ErrDropPrivileges) {
+		t.Fatalf("expected ErrDropPrivileges, got: %v", err)
+	}
+	if diedCode != 112 {
+		t.Fatalf("expected DropPrivsOrDie to exit with 112, got %d", diedCode)
 	}
 
 	r := aptmsg.NewReader(&out)
