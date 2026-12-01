@@ -234,10 +234,6 @@ func (m *Method) handleConfiguration(msg *aptmsg.Message) error {
 		m.logger = createLogger(dest, defaultPath)
 		m.logger.Printf("debug logging enabled (dest: %s)", dest)
 	}
-
-	if policy.RekorServer != "" {
-		m.logger.Printf("note: Acquire::sigstore::RekorServer=%q is configured but only the public-good Sigstore instance (live TUF trusted root) is currently supported; ignoring", policy.RekorServer)
-	}
 	return nil
 }
 
