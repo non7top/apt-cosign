@@ -81,10 +81,7 @@ func (r *Reader) ReadMessage() (*Message, error) {
 		line, err := r.readLine()
 		if err != nil {
 			if err == io.EOF && line == "" {
-				// A message must be blank-line terminated; a stream that
-				// ends mid-message is malformed, but return what we have
-				// rather than losing the caller's already-parsed status line.
-				return msg, nil
+				return nil, fmt.Errorf("aptmsg: message %d %q truncated before terminating blank line: %w", msg.Code, msg.Description, io.ErrUnexpectedEOF)
 			}
 			return nil, err
 		}
@@ -126,12 +123,33 @@ func parseStatusLine(line string) (int, string, error) {
 
 func parseHeaderLine(line string) (key, value string, err error) {
 	idx := strings.Index(line, ":")
-	if idx < 0 {
+	if idx <= 0 {
 		return "", "", fmt.Errorf("aptmsg: invalid header line %q", line)
 	}
 	key = line[:idx]
+	if strings.ContainsAny(key, " \t") {
+		return "", "", fmt.Errorf("aptmsg: invalid header key %q", key)
+	}
 	value = strings.TrimPrefix(line[idx+1:], " ")
 	return key, value, nil
+}
+
+var headerSanitizer = strings.NewReplacer(
+	"\r\n", " ",
+	"\r", " ",
+	"\n", " ",
+	"\x00", " ",
+)
+
+func sanitizeValue(s string) string {
+	return headerSanitizer.Replace(s)
+}
+
+func validateHeaderKey(key string) error {
+	if key == "" || strings.ContainsAny(key, ":\r\n \t\x00") {
+		return fmt.Errorf("aptmsg: invalid header key %q", key)
+	}
+	return nil
 }
 
 // Writer writes framed Messages to an APT method's stdout.
@@ -144,12 +162,18 @@ func NewWriter(w io.Writer) *Writer {
 }
 
 // WriteMessage writes a status line, the given headers in order, and the
-// terminating blank line.
+// terminating blank line. Header values and description are sanitized so
+// embedded newlines cannot inject extra headers or IPC messages.
 func (w *Writer) WriteMessage(code int, description string, headers ...Header) error {
-	var b strings.Builder
-	fmt.Fprintf(&b, "%d %s\n", code, description)
 	for _, h := range headers {
-		fmt.Fprintf(&b, "%s: %s\n", h.Key, h.Value)
+		if err := validateHeaderKey(h.Key); err != nil {
+			return err
+		}
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d %s\n", code, sanitizeValue(description))
+	for _, h := range headers {
+		fmt.Fprintf(&b, "%s: %s\n", h.Key, sanitizeValue(h.Value))
 	}
 	b.WriteString("\n")
 	_, err := io.WriteString(w.w, b.String())
