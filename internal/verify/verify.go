@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"path/filepath"
 	"time"
 
 	sigbundle "github.com/sigstore/sigstore-go/pkg/bundle"
@@ -42,9 +43,41 @@ type Result struct {
 	Detail   *sigverify.VerificationResult
 }
 
+const (
+	// maxFallbackCacheAge caps how old a cached TUF root may be when falling
+	// back after live refresh failures, preventing indefinite TUF downgrades.
+	maxFallbackCacheAge = 7 * 24 * time.Hour
+	maxClockSkew        = 5 * time.Minute
+)
+
 // fetchTrustedRoot is a swappable seam for FetchTrustedRootWithOptions.
 var fetchTrustedRoot = func(opts *tuf.Options) (root.TrustedMaterial, error) {
 	return root.FetchTrustedRootWithOptions(opts)
+}
+
+func cacheFallbackAge(cacheDir, repoBaseURL string) (time.Duration, error) {
+	if cacheDir == "" {
+		return 0, fmt.Errorf("cache directory is empty")
+	}
+	if repoBaseURL == "" {
+		repoBaseURL = tuf.DefaultMirror
+	}
+	cfgPath := filepath.Join(cacheDir, fmt.Sprintf("%s.json", tuf.URLToPath(repoBaseURL)))
+	cfg, err := tuf.LoadConfig(cfgPath)
+	if err != nil {
+		return 0, fmt.Errorf("loading TUF cache timestamp %q: %w", cfgPath, err)
+	}
+	if cfg.LastTimestamp.IsZero() {
+		return 0, fmt.Errorf("TUF cache timestamp %q is missing", cfgPath)
+	}
+	age := time.Since(cfg.LastTimestamp)
+	if age < -maxClockSkew {
+		return 0, fmt.Errorf("TUF cache timestamp %s is in the future", cfg.LastTimestamp.Format(time.RFC3339))
+	}
+	if age > maxFallbackCacheAge {
+		return 0, fmt.Errorf("TUF cache age %s exceeds %s limit", age.Round(time.Second), maxFallbackCacheAge)
+	}
+	return age, nil
 }
 
 // LoadTrustedRoot fetches the current Sigstore trusted root (Fulcio CA,
@@ -53,7 +86,8 @@ var fetchTrustedRoot = func(opts *tuf.Options) (root.TrustedMaterial, error) {
 // If the TUF CDN is unreachable or returns a transient error during refresh,
 // the fetch is retried with backoff respecting ctx; if network refresh
 // fails completely, it falls back to loading the existing cached trusted
-// root via ForceCache and logs a warning.
+// root via ForceCache only if the persisted TUF cache timestamp is within
+// maxFallbackCacheAge, and logs a warning.
 func LoadTrustedRoot(ctx context.Context, cacheDir string, logger *log.Logger) (root.TrustedMaterial, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -85,8 +119,14 @@ func LoadTrustedRoot(ctx context.Context, cacheDir string, logger *log.Logger) (
 		}
 	}
 
+	age, ageErr := cacheFallbackAge(cacheDir, opts.RepositoryBaseURL)
+	if ageErr != nil {
+		logger.Printf("warning: TUF trusted root refresh failed (%v); skipping cache fallback (%v)", lastErr, ageErr)
+		return nil, fmt.Errorf("verify: fetching trusted root (%v); cache fallback unavailable: %w", lastErr, ageErr)
+	}
+
 	// If refresh failed (e.g. TUF CDN unreachable), attempt to load
-	// from existing local cache without refreshing.
+	// from existing local cache without refreshing, bounded by maxFallbackCacheAge.
 	cachedOpts := tuf.DefaultOptions()
 	cachedOpts.CachePath = cacheDir
 	cachedOpts.ForceCache = true
@@ -94,7 +134,7 @@ func LoadTrustedRoot(ctx context.Context, cacheDir string, logger *log.Logger) (
 
 	tr, err := fetchTrustedRoot(cachedOpts)
 	if err == nil {
-		logger.Printf("warning: TUF trusted root refresh failed (%v); falling back to cached trusted root", lastErr)
+		logger.Printf("warning: TUF trusted root refresh failed (%v); falling back to cached trusted root (age %s, max %s)", lastErr, age.Round(time.Second), maxFallbackCacheAge)
 		return tr, nil
 	}
 

@@ -10,6 +10,7 @@
 package method
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -281,7 +282,13 @@ func (m *Method) acquire(ctx context.Context, uri, filename string) error {
 
 	if m.trustedMaterial == nil {
 		m.logMessage(uri, "loading sigstore trusted root")
-		tm, err := m.loadTrustedRoot(ctx, m.policy.CacheDir, m.logger)
+		var tufLog bytes.Buffer
+		tm, err := m.loadTrustedRoot(ctx, m.policy.CacheDir, log.New(&tufLog, "", 0))
+		for _, line := range strings.Split(tufLog.String(), "\n") {
+			if line = strings.TrimSpace(line); line != "" {
+				m.logMessage(uri, line)
+			}
+		}
 		if err != nil {
 			return fmt.Errorf("loading sigstore trusted root: %w", err)
 		}
