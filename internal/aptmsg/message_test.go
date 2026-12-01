@@ -2,6 +2,8 @@ package aptmsg
 
 import (
 	"bytes"
+	"errors"
+	"io"
 	"strings"
 	"testing"
 )
@@ -126,5 +128,70 @@ func TestRoundTrip(t *testing.T) {
 	}
 	if v, _ := msg.Get("Message"); v != "bad" {
 		t.Fatalf("Message = %q", v)
+	}
+}
+
+func TestWriteMessage_SanitizesNewlinesAndNulls(t *testing.T) {
+	var buf bytes.Buffer
+	w := NewWriter(&buf)
+
+	err := w.WriteMessage(
+		400,
+		"URI Failure\n201 URI Done",
+		H("URI", "sigstore+https://example.com\r\nFilename: /tmp/evil"),
+		H("Message", "verify failed\n\n201 URI Done\nURI: sigstore+https://example.com\nFilename: /tmp/evil\x00ignored"),
+	)
+	if err != nil {
+		t.Fatalf("WriteMessage: %v", err)
+	}
+
+	r := NewReader(&buf)
+	msg, err := r.ReadMessage()
+	if err != nil {
+		t.Fatalf("ReadMessage: %v", err)
+	}
+	if msg.Code != 400 {
+		t.Fatalf("code = %d, want 400", msg.Code)
+	}
+	if len(msg.Headers) != 2 {
+		t.Fatalf("expected exactly 2 headers (no injection), got %d: %+v", len(msg.Headers), msg.Headers)
+	}
+	if _, err := r.ReadMessage(); !errors.Is(err, io.EOF) {
+		t.Fatalf("expected clean EOF (no injected second message), got err=%v", err)
+	}
+}
+
+func TestWriteMessage_RejectsInvalidHeaderKeys(t *testing.T) {
+	for _, badKey := range []string{"", "Bad:Key", "Bad\nKey", "Bad\rKey", "Bad Key", "Bad\tKey", "Bad\x00Key"} {
+		var buf bytes.Buffer
+		w := NewWriter(&buf)
+		err := w.WriteMessage(400, "URI Failure", H(badKey, "value"))
+		if err == nil {
+			t.Fatalf("expected error for invalid header key %q", badKey)
+		}
+		if buf.Len() != 0 {
+			t.Fatalf("expected nothing written for invalid header key %q, wrote %q", badKey, buf.String())
+		}
+	}
+}
+
+func TestReadMessage_TruncatedMessageRejected(t *testing.T) {
+	cases := []struct {
+		name  string
+		input string
+	}{
+		{"missing blank line after header", "601 Configuration\nConfig-Item: A=B\n"},
+		{"no trailing newline on header", "601 Configuration\nConfig-Item: A=B"},
+		{"status line only without blank line", "600 URI Acquire\n"},
+		{"status line without newline", "600 URI Acquire"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := NewReader(strings.NewReader(tc.input))
+			_, err := r.ReadMessage()
+			if !errors.Is(err, io.ErrUnexpectedEOF) {
+				t.Fatalf("ReadMessage(%q): got err=%v, want io.ErrUnexpectedEOF", tc.input, err)
+			}
+		})
 	}
 }

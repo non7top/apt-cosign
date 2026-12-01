@@ -10,6 +10,7 @@
 package method
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -234,10 +235,6 @@ func (m *Method) handleConfiguration(msg *aptmsg.Message) error {
 		m.logger = createLogger(dest, defaultPath)
 		m.logger.Printf("debug logging enabled (dest: %s)", dest)
 	}
-
-	if policy.RekorServer != "" {
-		m.logger.Printf("note: Acquire::sigstore::RekorServer=%q is configured but only the public-good Sigstore instance (live TUF trusted root) is currently supported; ignoring", policy.RekorServer)
-	}
 	return nil
 }
 
@@ -285,7 +282,13 @@ func (m *Method) acquire(ctx context.Context, uri, filename string) error {
 
 	if m.trustedMaterial == nil {
 		m.logMessage(uri, "loading sigstore trusted root")
-		tm, err := m.loadTrustedRoot(ctx, m.policy.CacheDir, m.logger)
+		var tufLog bytes.Buffer
+		tm, err := m.loadTrustedRoot(ctx, m.policy.CacheDir, log.New(&tufLog, "", 0))
+		for _, line := range strings.Split(tufLog.String(), "\n") {
+			if line = strings.TrimSpace(line); line != "" {
+				m.logMessage(uri, line)
+			}
+		}
 		if err != nil {
 			return fmt.Errorf("loading sigstore trusted root: %w", err)
 		}

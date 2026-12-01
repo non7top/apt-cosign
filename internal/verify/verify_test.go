@@ -5,8 +5,10 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sigstore/sigstore-go/pkg/root"
 	"github.com/sigstore/sigstore-go/pkg/testing/ca"
@@ -214,6 +216,15 @@ func TestLoadTrustedRoot_RetrySuccess(t *testing.T) {
 	}
 }
 
+func writeTUFTimestamp(t *testing.T, cacheDir string, ts time.Time) {
+	t.Helper()
+	cfgPath := filepath.Join(cacheDir, fmt.Sprintf("%s.json", tuf.URLToPath(tuf.DefaultMirror)))
+	cfg := &tuf.Config{LastTimestamp: ts}
+	if err := cfg.Persist(cfgPath); err != nil {
+		t.Fatalf("persisting TUF config: %v", err)
+	}
+}
+
 func TestLoadTrustedRoot_CacheFallback(t *testing.T) {
 	orig := fetchTrustedRoot
 	defer func() { fetchTrustedRoot = orig }()
@@ -229,10 +240,13 @@ func TestLoadTrustedRoot_CacheFallback(t *testing.T) {
 		return nil, fmt.Errorf("504 Gateway Timeout")
 	}
 
+	cacheDir := t.TempDir()
+	writeTUFTimestamp(t, cacheDir, time.Now().Add(-2*24*time.Hour))
+
 	var logBuf bytes.Buffer
 	logger := log.New(&logBuf, "", 0)
 
-	tr, err := LoadTrustedRoot(context.Background(), t.TempDir(), logger)
+	tr, err := LoadTrustedRoot(context.Background(), cacheDir, logger)
 	if err != nil {
 		t.Fatalf("LoadTrustedRoot: %v", err)
 	}
@@ -247,6 +261,53 @@ func TestLoadTrustedRoot_CacheFallback(t *testing.T) {
 	}
 	if !strings.Contains(logBuf.String(), "falling back to cached trusted root") {
 		t.Fatalf("expected fallback warning in log, got: %q", logBuf.String())
+	}
+}
+
+func TestLoadTrustedRoot_CacheFallback_StaleRejected(t *testing.T) {
+	orig := fetchTrustedRoot
+	defer func() { fetchTrustedRoot = orig }()
+
+	cacheCalls := 0
+	fetchTrustedRoot = func(opts *tuf.Options) (root.TrustedMaterial, error) {
+		if opts.ForceCache {
+			cacheCalls++
+			return &fakeMaterial{}, nil
+		}
+		return nil, fmt.Errorf("504 Gateway Timeout")
+	}
+
+	cacheDir := t.TempDir()
+	writeTUFTimestamp(t, cacheDir, time.Now().Add(-(maxFallbackCacheAge + time.Hour)))
+
+	_, err := LoadTrustedRoot(context.Background(), cacheDir, nil)
+	if err == nil {
+		t.Fatal("expected error when cached TUF root exceeds maxFallbackCacheAge")
+	}
+	if cacheCalls != 0 {
+		t.Fatalf("expected ForceCache not to be attempted for stale cache, got %d calls", cacheCalls)
+	}
+}
+
+func TestLoadTrustedRoot_CacheFallback_MissingTimestampRejected(t *testing.T) {
+	orig := fetchTrustedRoot
+	defer func() { fetchTrustedRoot = orig }()
+
+	cacheCalls := 0
+	fetchTrustedRoot = func(opts *tuf.Options) (root.TrustedMaterial, error) {
+		if opts.ForceCache {
+			cacheCalls++
+			return &fakeMaterial{}, nil
+		}
+		return nil, fmt.Errorf("504 Gateway Timeout")
+	}
+
+	_, err := LoadTrustedRoot(context.Background(), t.TempDir(), nil)
+	if err == nil {
+		t.Fatal("expected error when TUF cache timestamp is missing")
+	}
+	if cacheCalls != 0 {
+		t.Fatalf("expected ForceCache not to be attempted without timestamp, got %d calls", cacheCalls)
 	}
 }
 
