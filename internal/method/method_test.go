@@ -728,10 +728,38 @@ func TestHandleConfiguration_DebugLogging(t *testing.T) {
 }
 
 func TestCreateLogger_FallbackOnOpenError(t *testing.T) {
-	// Relative path causes openSafeLogFile to fail, falling back to stderr.
+	// Relative path causes openSafeLogFile to fail, writing a warning to
+	// os.Stderr and falling back to logging to os.Stderr.
+	oldStderr := os.Stderr
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stderr = w
+	defer func() {
+		os.Stderr = oldStderr
+	}()
+
 	logger := createLogger("relative/path.log", "")
 	if logger == nil {
 		t.Fatal("expected fallback logger, got nil")
+	}
+
+	logger.Print("fallback message")
+	w.Close()
+
+	var buf bytes.Buffer
+	if _, err := io.Copy(&buf, r); err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+
+	out := buf.String()
+	if !strings.Contains(out, "failed to open debug log") || !strings.Contains(out, "falling back to stderr") {
+		t.Fatalf("expected warning on stderr, got: %q", out)
+	}
+	if !strings.Contains(out, "fallback message") {
+		t.Fatalf("expected fallback logger to write to stderr, got: %q", out)
 	}
 }
 
