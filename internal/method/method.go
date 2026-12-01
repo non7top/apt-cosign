@@ -130,7 +130,16 @@ type Method struct {
 	loadTrustedRoot func(ctx context.Context, cacheDir string, logger *log.Logger) (root.TrustedMaterial, error)
 	verifyBundle    func(tm root.TrustedMaterial, bundleJSON []byte, artifact io.Reader, pol verify.IdentityPolicy) (*verify.Result, error)
 	dropPrivs       func(username, cacheDir string) error
+	die             func(code int)
 	privsDropped    bool
+}
+
+// ErrDropPrivileges indicates that dropping root privileges to the sandbox user failed.
+var ErrDropPrivileges = errors.New("drop privileges failed")
+
+// SetDie sets the termination callback invoked on fatal errors like DropPrivsOrDie failure.
+func (m *Method) SetDie(die func(code int)) {
+	m.die = die
 }
 
 func New(r io.Reader, w io.Writer, logger *log.Logger) *Method {
@@ -171,7 +180,6 @@ func (m *Method) Run(ctx context.Context) error {
 		case codeConfiguration:
 			if err := m.handleConfiguration(msg); err != nil {
 				m.logger.Printf("configuration error: %v", err)
-				_ = m.out.WriteMessage(codeGeneralFailure, "General Failure", aptmsg.H("Message", err.Error()))
 				return fmt.Errorf("method: handling configuration: %w", err)
 			}
 		case codeURIAcquire:
@@ -196,6 +204,43 @@ func (m *Method) logMessage(uri, text string) {
 	_ = m.out.WriteMessage(codeLog, "Log", aptmsg.H("URI", uri), aptmsg.H("Message", text))
 }
 
+// DropPrivsOrDie drops root privileges to the sandbox user or dies with exit code 112,
+// mimicking apt's pkgAcqMethod::DropPrivsOrDie().
+func (m *Method) DropPrivsOrDie() error {
+	if m.privsDropped {
+		return nil
+	}
+	m.privsDropped = true
+
+	if config.IsTrue(m.configItems["Debug::NoDropPrivs"]) {
+		m.logger.Printf("Debug::NoDropPrivs is set, skipping privilege drop")
+		return nil
+	}
+
+	sandboxUser, ok := m.configItems["APT::Sandbox::User"]
+	if !ok {
+		sandboxUser = "_apt"
+	}
+	if sandboxUser == "" || sandboxUser == "root" {
+		return nil
+	}
+
+	cacheDir := m.configItems["Acquire::sigstore::CacheDir"]
+	if cacheDir == "" {
+		cacheDir = config.DefaultCacheDir
+	}
+
+	if err := m.dropPrivs(sandboxUser, cacheDir); err != nil {
+		m.logger.Printf("DropPrivsOrDie failed: %v", err)
+		_ = m.out.WriteMessage(codeGeneralFailure, "General Failure", aptmsg.H("Message", err.Error()))
+		if m.die != nil {
+			m.die(112)
+		}
+		return fmt.Errorf("%w: %v", ErrDropPrivileges, err)
+	}
+	return nil
+}
+
 func (m *Method) handleConfiguration(msg *aptmsg.Message) error {
 	for _, item := range msg.All("Config-Item") {
 		key, value, ok := config.ParseConfigItem(item)
@@ -205,16 +250,8 @@ func (m *Method) handleConfiguration(msg *aptmsg.Message) error {
 		m.configItems[key] = value
 	}
 
-	if !m.privsDropped {
-		sandboxUser := m.configItems["APT::Sandbox::User"]
-		cacheDir := m.configItems["Acquire::sigstore::CacheDir"]
-		if cacheDir == "" {
-			cacheDir = config.DefaultCacheDir
-		}
-		if err := m.dropPrivs(sandboxUser, cacheDir); err != nil {
-			return fmt.Errorf("dropping privileges: %w", err)
-		}
-		m.privsDropped = true
+	if err := m.DropPrivsOrDie(); err != nil {
+		return err
 	}
 
 	policy, err := config.FromItems(m.configItems)

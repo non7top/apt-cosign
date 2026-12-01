@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 
@@ -14,8 +15,12 @@ import (
 func main() {
 	logger := method.OpenDebugLog()
 	m := method.New(os.Stdin, os.Stdout, logger)
+	m.SetDie(os.Exit)
 	if err := m.Run(context.Background()); err != nil {
 		fmt.Fprintln(os.Stderr, "apt-cosign-method:", err)
+		if errors.Is(err, method.ErrDropPrivileges) {
+			os.Exit(112)
+		}
 		os.Exit(1)
 	}
 }

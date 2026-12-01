@@ -38,5 +38,21 @@ log_file="$CACHE_DIR/debug.log"
 log_owner=$(stat -c '%U' "$log_file")
 [ "$log_owner" = "_apt" ] || fail "debug log owned by $log_owner, want _apt"
 
+# Verify DropPrivsOrDie exits with code 112 on privilege drop failure
+rc=0
+err_out=$(printf '601 Configuration\nConfig-Item: APT::Sandbox::User=nonexistent-user-12345\n\n' | "$METHOD_BIN" 2>&1) || rc=$?
+[ "$rc" = "112" ] || fail "expected exit code 112 on privilege drop failure, got $rc"
+case "$err_out" in
+  *"401 General Failure"*No\ user\ nonexistent-user-12345,\ can\ not\ drop\ rights*) ;;
+  *) fail "unexpected error output on privilege drop failure: $err_out" ;;
+esac
+
+# Verify Debug::NoDropPrivs=true skips privilege drop
+nodrop_out=$(printf '601 Configuration\nConfig-Item: Debug::NoDropPrivs=true\nConfig-Item: APT::Sandbox::User=nonexistent-user-12345\n\n' | "$METHOD_BIN" 2>&1 || true)
+case "$nodrop_out" in
+  "100 Capabilities"*) ;;
+  *) fail "unexpected output with Debug::NoDropPrivs: $nodrop_out" ;;
+esac
+
 # shellcheck disable=SC1091 # /etc/os-release only exists on the target system, not at lint time
 echo "OK: $(. /etc/os-release && echo "$PRETTY_NAME")"
