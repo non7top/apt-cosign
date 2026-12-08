@@ -859,3 +859,36 @@ func TestDropPrivileges_NonRoot(t *testing.T) {
 		t.Fatalf("dropPrivileges someuser: %v", err)
 	}
 }
+
+func TestAcquire_TrustedRootWarning_Emits101Log(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	destFile := filepath.Join(t.TempDir(), "InRelease")
+	uri := "sigstore+" + srv.URL + "/InRelease"
+	input := repoConfigMessage() + acquireMessage(uri, destFile)
+
+	var out bytes.Buffer
+	m := New(strings.NewReader(input), &out, nil)
+	m.loadTrustedRoot = func(_ context.Context, _ string, logger *log.Logger) (root.TrustedMaterial, error) {
+		logger.Printf("warning: TUF trusted root refresh failed; falling back to cached trusted root")
+		return &fakeTrustedMaterial{}, nil
+	}
+	if err := m.Run(context.Background()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	var sawWarning bool
+	for _, msg := range allMessages(t, out.String()) {
+		if msg.Code == codeLog {
+			if text, ok := msg.Get("Message"); ok && strings.Contains(text, "falling back to cached trusted root") {
+				sawWarning = true
+			}
+		}
+	}
+	if !sawWarning {
+		t.Fatalf("expected 101 Log fallback warning on stdout, got:\n%s", out.String())
+	}
+}

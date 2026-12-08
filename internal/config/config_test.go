@@ -16,7 +16,6 @@ func mustURL(t *testing.T, raw string) *url.URL {
 
 func TestFromItems_RawFields(t *testing.T) {
 	items := map[string]string{
-		"Acquire::sigstore::RekorServer":                              "https://sigstore.dev",
 		"Acquire::sigstore::Enforce::Fields::rekorLogIndex":           "100000",
 		"Acquire::sigstore::Enforce::Fields::certificate-oidc-issuer": "https://accounts.google.com",
 		"Acquire::sigstore::Enforce::Fields::certificate-identity":    "someone@example.com",
@@ -206,13 +205,51 @@ func TestParseConfigItem(t *testing.T) {
 }
 
 func TestFromItems_InvalidLogIndex(t *testing.T) {
+	for _, val := range []string{"not-a-number", "0", "-1"} {
+		items := map[string]string{
+			"Acquire::sigstore::Enforce::Fields::rekorLogIndex":           val,
+			"Acquire::sigstore::Enforce::Fields::certificate-oidc-issuer": "https://accounts.google.com",
+			"Acquire::sigstore::Enforce::Fields::certificate-identity":    "someone@example.com",
+		}
+		if _, err := FromItems(items); err == nil {
+			t.Fatalf("expected error for rekorLogIndex=%q", val)
+		}
+	}
+}
+
+func TestFromItems_PartialFieldsRejected(t *testing.T) {
+	cases := []map[string]string{
+		{"Acquire::sigstore::Enforce::Fields::certificate-oidc-issuer": "https://accounts.google.com"},
+		{"Acquire::sigstore::Enforce::Fields::certificate-identity": "someone@example.com"},
+		{
+			"Acquire::sigstore::Sources::s1::Match":                                  "https://example.com/",
+			"Acquire::sigstore::Sources::s1::Enforce::Fields::certificate-oidc-issuer": "https://accounts.google.com",
+		},
+	}
+	for i, items := range cases {
+		if _, err := FromItems(items); err == nil {
+			t.Fatalf("case %d: expected error for partial Fields", i)
+		}
+	}
+}
+
+func TestFromItems_RekorLogIndexOnlyRejected(t *testing.T) {
 	items := map[string]string{
-		"Acquire::sigstore::Enforce::Fields::rekorLogIndex":           "not-a-number",
+		"Acquire::sigstore::Enforce::Fields::rekorLogIndex": "100000",
+	}
+	if _, err := FromItems(items); err == nil {
+		t.Fatal("expected error when rekorLogIndex is set without Repo or Fields identity")
+	}
+}
+
+func TestFromItems_UnsupportedRekorServerRejected(t *testing.T) {
+	items := map[string]string{
+		"Acquire::sigstore::RekorServer":                              "https://rekor.example.com",
 		"Acquire::sigstore::Enforce::Fields::certificate-oidc-issuer": "https://accounts.google.com",
 		"Acquire::sigstore::Enforce::Fields::certificate-identity":    "someone@example.com",
 	}
 	if _, err := FromItems(items); err == nil {
-		t.Fatal("expected error for non-numeric rekorLogIndex")
+		t.Fatal("expected error for unsupported RekorServer")
 	}
 }
 

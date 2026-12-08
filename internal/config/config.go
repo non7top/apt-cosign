@@ -221,6 +221,10 @@ func FromItems(items map[string]string) (*Policy, error) {
 		p.DebugLog = v
 	}
 
+	if p.RekorServer != "" {
+		return nil, fmt.Errorf("config: %s (%q) is not supported; only the public-good Sigstore instance (live TUF trusted root) is supported", keyRekorServer, p.RekorServer)
+	}
+
 	defaultEnforce, hasDefault, err := parseEnforce(items, keyDefaultEnforceBase)
 	if err != nil {
 		return nil, fmt.Errorf("config: %w", err)
@@ -259,6 +263,9 @@ func parseEnforce(m map[string]string, base string) (Enforce, bool, error) {
 		if err != nil {
 			return Enforce{}, false, fmt.Errorf("%s::Fields::rekorLogIndex: invalid integer %q: %w", base, v, err)
 		}
+		if n <= 0 {
+			return Enforce{}, false, fmt.Errorf("%s::Fields::rekorLogIndex must be a positive integer, got %d", base, n)
+		}
 		e.MinRekorLogIndex = n
 	}
 
@@ -277,6 +284,13 @@ func parseEnforce(m map[string]string, base string) (Enforce, bool, error) {
 	} else {
 		e.Issuer = m[base+"::Fields::certificate-oidc-issuer"]
 		e.Identity = m[base+"::Fields::certificate-identity"]
+		if (e.Issuer == "") != (e.Identity == "") {
+			return Enforce{}, false, fmt.Errorf("%s::Fields::certificate-oidc-issuer and ::certificate-identity must be set together", base)
+		}
+	}
+
+	if e.MinRekorLogIndex > 0 && e.Repo == nil && e.Issuer == "" {
+		return Enforce{}, false, fmt.Errorf("%s::Fields::rekorLogIndex requires %s::Repo or %s::Fields::certificate-oidc-issuer and ::certificate-identity", base, base, base)
 	}
 
 	has := e.Repo != nil || (e.Issuer != "" && e.Identity != "")
