@@ -232,23 +232,41 @@ func FailReason(err error) string {
 	return ""
 }
 
-// IsGitHubHost reports whether u is a github.com/raw.githubusercontent.com
-// (or api.github.com) endpoint.
+func gitHubPagesOwner(host string) (string, bool) {
+	if !strings.HasSuffix(strings.ToLower(host), ".github.io") {
+		return "", false
+	}
+	owner := host[:len(host)-len(".github.io")]
+	if owner == "" || strings.Contains(owner, ".") {
+		return "", false
+	}
+	return owner, true
+}
+
+// IsGitHubHost reports whether u is a github.com, raw.githubusercontent.com,
+// api.github.com, or GitHub Pages (<owner>.github.io) endpoint.
 func IsGitHubHost(u *url.URL) bool {
 	switch u.Hostname() {
 	case "github.com", "raw.githubusercontent.com", "api.github.com",
 		"release-assets.githubusercontent.com", "objects.githubusercontent.com":
 		return true
 	}
-	return false
+	_, ok := gitHubPagesOwner(u.Hostname())
+	return ok
 }
 
-// GitHubOwnerRepo extracts an "owner/repo" pair from a github.com or
-// raw.githubusercontent.com URL path (e.g. /OWNER/REPO/refs/heads/main/...
-// or /OWNER/REPO/releases/download/...). ok is false if the path doesn't
-// have at least two segments.
+// GitHubOwnerRepo extracts an "owner/repo" pair from a github.com,
+// raw.githubusercontent.com (e.g. /OWNER/REPO/refs/heads/main/...), or
+// GitHub Pages (<owner>.github.io/<repo>/...) URL. ok is false if the path
+// doesn't carry enough segments.
 func GitHubOwnerRepo(u *url.URL) (owner, repo string, ok bool) {
 	segments := strings.Split(strings.TrimPrefix(u.Path, "/"), "/")
+	if pagesOwner, isPages := gitHubPagesOwner(u.Hostname()); isPages {
+		if len(segments) < 2 || segments[0] == "" {
+			return "", "", false
+		}
+		return pagesOwner, segments[0], true
+	}
 	if len(segments) < 2 || segments[0] == "" || segments[1] == "" {
 		return "", "", false
 	}

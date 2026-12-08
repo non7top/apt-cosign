@@ -73,7 +73,7 @@ once, for the first install.
 
 ## Configure a client
 
-For a GitHub-hosted source (`github.com`/`raw.githubusercontent.com`), no
+For a GitHub-hosted source (`github.com`/`raw.githubusercontent.com`/`*.github.io`), no
 configuration is needed at all: with no policy configured, the method
 derives the owner/repo from the request's own URL and trusts that repo's
 own GitHub Actions CI (any workflow, any ref). This isn't a weaker
@@ -149,8 +149,9 @@ Then point a source at the `sigstore+https` scheme instead of `https`, with
 trust mechanism), so tell apt to skip it and rely on the method instead:
 
 ```
-deb [trusted=yes] sigstore+https://raw.githubusercontent.com/non7top/apt-cosign/refs/heads/apt-repo/ ./
+deb [trusted=yes] sigstore+https://non7top.github.io/apt-cosign/ ./
 ```
+(or via `raw.githubusercontent.com/non7top/apt-cosign/refs/heads/apt-repo/`).
 
 That's this project's own live demo repo (see below) - every apt-cosign
 release republishes it, so you can add this source today and
@@ -179,7 +180,7 @@ Identity is resolved in order: `-id-token` if given, GitHub Actions' ambient
 OIDC token (when running in a workflow with `permissions: id-token: write`),
 or an interactive OAuth login (`-device` for a headless machine).
 
-## Hosting a repo on raw.githubusercontent.com
+## Hosting a repo on GitHub Pages or raw.githubusercontent.com
 
 apt-cosign hosts itself this way - `debian/build-apt-repo.sh` and
 `debian/sign-apt-repo.sh` (wired up as `make apt-repo-stage` /
@@ -198,9 +199,11 @@ version of these steps, not just documentation:
    `.sigstore` bundle.
 3. Publish that directory as the sole commit of a dedicated branch (a
    `gh-pages`-style force-push, regenerated whole on every release - see
-   the `publish-apt-repo` job) so `raw.githubusercontent.com` serves it.
+   the `publish-apt-repo` job) and enable GitHub Pages on that branch (or
+   serve it directly via `raw.githubusercontent.com`).
 4. Point clients at
-   `sigstore+https://raw.githubusercontent.com/OWNER/REPO/refs/heads/BRANCH/InRelease`
+   `sigstore+https://OWNER.github.io/REPO/InRelease` (or
+   `sigstore+https://raw.githubusercontent.com/OWNER/REPO/refs/heads/BRANCH/InRelease`)
    with `[trusted=yes]`.
 5. Set the client's `Enforce::Repo` block to that repo's `Owner`/`Name`/
    `Pipeline` (the workflow file that actually runs the signing, e.g.

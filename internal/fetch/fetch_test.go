@@ -165,6 +165,10 @@ func TestIsGitHubHost(t *testing.T) {
 		"https://github.com/o/r":                     true,
 		"https://raw.githubusercontent.com/o/r/x":    true,
 		"https://api.github.com/repos/o/r":           true,
+		"https://octo-org.github.io/widgets/x":       true,
+		"https://github.io/o/r":                      false,
+		"https://a.b.github.io/o/r":                  false,
+		"https://octo-org.github.io.evil.com/o/r":    false,
 		"https://example.com/dists/stable/InRelease": false,
 	}
 	for raw, want := range cases {
@@ -183,6 +187,16 @@ func TestGitHubOwnerRepo(t *testing.T) {
 	owner, repo, ok := GitHubOwnerRepo(u)
 	if !ok || owner != "octo-org" || repo != "widgets" {
 		t.Fatalf("got owner=%q repo=%q ok=%v", owner, repo, ok)
+	}
+
+	pages, _ := url.Parse("https://octo-org.github.io/widgets/noble/InRelease")
+	if owner, repo, ok := GitHubOwnerRepo(pages); !ok || owner != "octo-org" || repo != "widgets" {
+		t.Fatalf("pages: got owner=%q repo=%q ok=%v", owner, repo, ok)
+	}
+
+	pagesRootFile, _ := url.Parse("https://octo-org.github.io/InRelease")
+	if _, _, ok := GitHubOwnerRepo(pagesRootFile); ok {
+		t.Fatal("expected ok=false for github.io URL with no repo path segment")
 	}
 
 	u2, _ := url.Parse("https://example.com/")

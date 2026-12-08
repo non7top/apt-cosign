@@ -20,9 +20,10 @@ Acquire::sigstore::Enforce::Repo {
     // Ref "refs/heads/main"; // recommended to pin: exact ref (or omit to match any ref via regex)
 
     // Owner/Name may both be left unset instead: they're then derived from
-    // each request's own URL (github.com/raw.githubusercontent.com), so
-    // this same block covers every GitHub-hosted source using the same
-    // Pipeline convention, with no per-repo config.
+    // each request's own URL (github.com, raw.githubusercontent.com, or
+    // <owner>.github.io/<repo>), so this same block covers every
+    // GitHub-hosted source using the same Pipeline convention, with no
+    // per-repo config.
 
     // Leaving Pipeline or Ref unset matches any workflow filename or ref via
     // regex (".+"). If a repo contains other workflows with OIDC signing

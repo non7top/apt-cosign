@@ -38,8 +38,9 @@ const (
 // certificate against, in place of a raw certificate-identity string.
 type RepoIdentity struct {
 	// Owner and Name are optional together: if both are empty, they're
-	// derived from the request's own URL (for a github.com/
-	// raw.githubusercontent.com target) instead of being pinned in config.
+	// derived from the request's own URL (for a github.com,
+	// raw.githubusercontent.com, or <owner>.github.io/<repo> target) instead
+	// of being pinned in config.
 	// This is deliberately safe rather than a shortcut: the URL comes from
 	// the operator's own sources.list, which is already the trust anchor
 	// here -- an attacker able to point it at a different repo, or edit it
@@ -67,7 +68,7 @@ func (r RepoIdentity) Identity(targetURL *url.URL) (issuer, sanExact, sanRegexp 
 	owner, name := r.Owner, r.Name
 	if owner == "" && name == "" {
 		if !fetch.IsGitHubHost(targetURL) {
-			return "", "", "", fmt.Errorf("cannot derive an owner/repo from %s (not a github.com or raw.githubusercontent.com URL); set Owner and Name explicitly for this source", targetURL)
+			return "", "", "", fmt.Errorf("cannot derive an owner/repo from %s (not a github.com, raw.githubusercontent.com, or *.github.io URL); set Owner and Name explicitly for this source", targetURL)
 		}
 		var ok bool
 		owner, name, ok = fetch.GitHubOwnerRepo(targetURL)
@@ -147,8 +148,8 @@ type Policy struct {
 // targetURL (respecting path and host boundaries), the default Enforce block
 // if none match and one is configured, or -- if neither is configured at
 // all -- a policy derived entirely from targetURL itself for a
-// github.com/raw.githubusercontent.com target (any workflow, any ref, for
-// the owner/repo the URL names). That last case isn't a weaker fallback:
+// github.com/raw.githubusercontent.com/<owner>.github.io target (any workflow,
+// any ref, for the owner/repo the URL names). That last case isn't a weaker fallback:
 // sources.list already had to explicitly name this URL for the request to
 // exist at all, so it's already the operator's own trust anchor, same
 // reasoning as leaving Owner/Name unset in a configured Repo block. A
