@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.9.0](https://github.com/non7top/apt-cosign/compare/v0.8.2...v0.9.0) (2026-12-08)
+
+
+### Features
+
+* **fetch:** support GitHub Pages URLs for zero-config owner/repo derivation ([76ac6e1](https://github.com/non7top/apt-cosign/commit/76ac6e14031f6a124cc7bae36dde0f1bb0669daa))
+* **fetch:** support GitHub Pages URLs for zero-config owner/repo derivation ([ad70069](https://github.com/non7top/apt-cosign/commit/ad700693a4db7d5340fe6fefb552dfd763717e8f))
+
+
+### Bug Fixes
+
+* **aptmsg:** sanitize IPC headers and reject truncated messages ([b75b43b](https://github.com/non7top/apt-cosign/commit/b75b43b3144db8b1668ac7a46ac3dcb71971db3e))
+* **config:** dispatch sources by longest match prefix instead of name ([e4147fb](https://github.com/non7top/apt-cosign/commit/e4147fb0b6baf6d895c3d65322d48d7262bc078c))
+* **config:** enforce path and host boundaries in source match prefix evaluation ([ff7e79b](https://github.com/non7top/apt-cosign/commit/ff7e79bb467d4d6e2a94734ce38a1f0766149a5b))
+* **config:** fail closed on partial Fields, non-positive rekorLogIndex, and RekorServer ([9756cce](https://github.com/non7top/apt-cosign/commit/9756cce15e4593d8233496bbb5f2b504cc62a3eb))
+* **deps:** bump the go group across 1 directory with 2 updates ([e21026c](https://github.com/non7top/apt-cosign/commit/e21026cad445e30e4d9019010f69309fb67c47fc))
+* **deps:** bump the go group across 1 directory with 2 updates ([3257aae](https://github.com/non7top/apt-cosign/commit/3257aae26f107247655830d721f2215e26321398))
+* **fetch:** synchronize bundle resolution with followed redirect locations ([0eb7e34](https://github.com/non7top/apt-cosign/commit/0eb7e34aa3e6f99a5f80d0915146987035dded3c))
+* **fetch:** synchronize bundle resolution with followed redirect locations ([a91c6bc](https://github.com/non7top/apt-cosign/commit/a91c6bc768c30524bef9134a5fa4fbaeb5b88576))
+* **method:** add DropPrivsOrDie with exit 112 and Debug::NoDropPrivs, matching apt ([82e9a3d](https://github.com/non7top/apt-cosign/commit/82e9a3d2a6d08690079e5ee8caa87f633cf9af35))
+* **method:** address review feedback on debug logging ([1469be3](https://github.com/non7top/apt-cosign/commit/1469be391d25c6e566a626fc04e76820d15dc9e5))
+* **method:** disable debug log by default and enforce safe open flags ([7424c42](https://github.com/non7top/apt-cosign/commit/7424c429832e07c98b590831bc91931f40d30d5f))
+* **method:** drop root privileges to apt sandbox user after configuration ([9456b66](https://github.com/non7top/apt-cosign/commit/9456b66d8594d2972e652ae220ee79a25e837c6f))
+* **method:** drop root privileges to apt sandbox user after configuration ([a7862b7](https://github.com/non7top/apt-cosign/commit/a7862b7bb2cbce5c15ed3520ac4987b37fa37acf))
+* **method:** land privilege-drop parity with apt and stderr fallback test ([f79444c](https://github.com/non7top/apt-cosign/commit/f79444cb12ec4e62e4ebd85a81393e5fbc9afaf2))
+* **method:** send Transient-Failure on temporary network and server errors ([4e62aea](https://github.com/non7top/apt-cosign/commit/4e62aea44b89b1323a5af7af1f97ece6aacdcc33))
+* **method:** send Transient-Failure on temporary network and server errors ([0e1b691](https://github.com/non7top/apt-cosign/commit/0e1b691d6186e2b3d68b4320e36cda901a5506ad))
+* **method:** stream artifact from disk during bundle verification ([6c5a4f3](https://github.com/non7top/apt-cosign/commit/6c5a4f39c8968dd5da777b9deffb6e9e1d627210))
+* **method:** stream artifact from disk during bundle verification ([7b231b1](https://github.com/non7top/apt-cosign/commit/7b231b1ec7426c5ab0d1a0038c874ad08925b1bb))
+* **security:** harden APT IPC framing, policy validation, and TUF cache fallback ([327037d](https://github.com/non7top/apt-cosign/commit/327037d9a003543085181671dbe614c95b54d083))
+* **verify:** address review feedback on TUF retry and cache fallback ([fc0f174](https://github.com/non7top/apt-cosign/commit/fc0f174064e7ecf5edf2c01e34b8587caa042926))
+* **verify:** bound TUF ForceCache fallback age and log 101 warning ([07e2809](https://github.com/non7top/apt-cosign/commit/07e28098d022d5133c90b49db1b0726788425764))
+* **verify:** retry trusted root refresh and fallback to cached root on CDN failure ([eda94fe](https://github.com/non7top/apt-cosign/commit/eda94fed151379a9bdaeb331cfd539dfb280fb5b))
+
 ## [0.8.2](https://github.com/non7top/apt-cosign/compare/v0.8.1...v0.8.2) (2026-11-02)
 
 
