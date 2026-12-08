@@ -119,6 +119,16 @@ func TestFromItems_RepoBlockOwnerNameDerivedFromURL(t *testing.T) {
 	if _, _, _, err := p.Enforce.Repo.Identity(badTarget); err == nil {
 		t.Fatal("expected error deriving owner/repo from a non-GitHub URL")
 	}
+
+	// A GitHub Pages project URL derives owner from the host and repo from the first path segment.
+	pagesTarget := mustURL(t, "https://octo-org.github.io/widgets/noble/InRelease")
+	_, _, sanRegexp, err = p.Enforce.Repo.Identity(pagesTarget)
+	if err != nil {
+		t.Fatalf("Identity (github.io): %v", err)
+	}
+	if sanRegexp != want {
+		t.Fatalf("github.io sanRegexp = %q, want %q", sanRegexp, want)
+	}
 }
 
 func TestFromItems_RepoBlockPipelineWildcarded(t *testing.T) {
