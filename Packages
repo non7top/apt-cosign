@@ -1,0 +1,23 @@
+Package: apt-cosign
+Version: 0.9.0
+Architecture: amd64
+Maintainer: Vladimir Berezhnoy <non7top@gmail.com>
+Depends: apt (>= 1.1)
+Filename: ./apt-cosign_0.9.0_amd64.deb
+Size: 26611572
+MD5sum: 985e30b00adf361e392f6f3b7d983255
+SHA1: 158b873df09ccfb5dfe8054600a5b9e53fc3b317
+SHA256: 332220827549a430de329152199223bfead80d5ff577dc07bf6a9ec750ef48fc
+Section: admin
+Priority: optional
+Description: Sigstore-verifying apt transport method
+ apt-cosign installs /usr/lib/apt/methods/sigstore+https, a native apt
+ acquire method that fetches repository metadata and packages, verifies an
+ accompanying Sigstore bundle (Rekor transparency log entry and a
+ Fulcio-issued OIDC certificate identity) against a configured policy, and
+ only then hands the file back to apt.
+ .
+ apt-cosign-sign, also included, is the repo-maintainer counterpart: it
+ keylessly signs a file with Sigstore and writes the resulting bundle next
+ to it as FILE.sigstore, the sidecar apt-cosign-method fetches and verifies.
+
