@@ -4,7 +4,7 @@ export DOCKER_GID := $(shell id -g)
 METHOD_NAME := sigstore+https
 SIGN_NAME := apt-cosign-sign
 
-.PHONY: build test lint tidy shell run stop destroy package matrix apt-repo-stage apt-repo-sign
+.PHONY: build test lint licenses tidy shell run stop destroy package matrix apt-repo-stage apt-repo-sign
 
 # -buildvcs=false: under act (and other nested-docker CI runners) the build
 # runs as a different uid than the one that owns the bind-mounted .git
@@ -20,6 +20,11 @@ test:
 
 lint:
 	docker compose run --rm dev go vet ./...
+
+# Fails when a module linked into the binaries has a license outside the
+# allow list in debian/licenses.sh.
+licenses:
+	docker compose run --rm dev ./debian/licenses.sh check
 
 tidy:
 	docker compose run --rm dev go mod tidy
