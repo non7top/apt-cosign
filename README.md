@@ -132,9 +132,9 @@ Acquire::sigstore::Sources::nginx-modules {
 ```
 
 `Match` is checked as a prefix against the mapped `https://` target (not
-the `sigstore+https://` URI); the first matching `Sources::<name>` wins, in
-name order, falling back to the flat `Enforce` block (if any) when nothing
-matches.
+the `sigstore+https://` URI); the matching `Sources::<name>` with the longest
+`Match` prefix wins (ties are broken by name), falling back to the flat
+`Enforce` block (if any) when nothing matches.
 
 (Not yet possible: putting this policy directly in the source's own
 `.sources`/`sources.list` stanza instead of a separate apt.conf block. Apt's

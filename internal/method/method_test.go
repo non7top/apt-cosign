@@ -31,6 +31,7 @@ func runMethod(t *testing.T, input string, verifyResult func(bundleJSON []byte) 
 	t.Helper()
 	var out bytes.Buffer
 	m := New(strings.NewReader(input), &out, nil)
+	m.dl.Client = insecureTestClient()
 	m.loadTrustedRoot = func(context.Context, string, *log.Logger) (root.TrustedMaterial, error) {
 		return &fakeTrustedMaterial{}, nil
 	}
@@ -43,6 +44,15 @@ func runMethod(t *testing.T, input string, verifyResult func(bundleJSON []byte) 
 		t.Fatalf("Run: %v", err)
 	}
 	return out.String()
+}
+
+// insecureTestClient trusts the self-signed certificates of httptest TLS
+// servers; the method only fetches over https.
+func insecureTestClient() *http.Client {
+	return &http.Client{
+		Timeout:   10 * time.Second,
+		Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}},
+	}
 }
 
 type fakeTrustedMaterial struct {
@@ -125,7 +135,7 @@ func TestAcquire_WithoutConfiguration_Fails(t *testing.T) {
 func TestAcquire_Success_SidecarBundle(t *testing.T) {
 	const targetContent = "Origin: test\n"
 	var sawSidecarRequest bool
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/dists/stable/InRelease":
 			_, _ = w.Write([]byte(targetContent))
@@ -178,7 +188,7 @@ func TestAcquire_Success_SidecarBundle(t *testing.T) {
 func TestAcquire_Redirect_ResolvesSidecarAtDestination(t *testing.T) {
 	const targetContent = "Origin: test\n"
 	var sawMirrorSidecar bool
-	mirrorSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mirrorSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/mirror/InRelease":
 			_, _ = w.Write([]byte(targetContent))
@@ -191,7 +201,7 @@ func TestAcquire_Redirect_ResolvesSidecarAtDestination(t *testing.T) {
 	}))
 	defer mirrorSrv.Close()
 
-	originSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	originSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/dists/stable/InRelease":
 			http.Redirect(w, r, mirrorSrv.URL+"/mirror/InRelease", http.StatusFound)
@@ -225,7 +235,7 @@ func TestAcquire_Redirect_ResolvesSidecarAtDestination(t *testing.T) {
 }
 
 func TestAcquire_VerificationFailure_RemovesFile(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/InRelease":
 			_, _ = w.Write([]byte("content"))
@@ -262,7 +272,7 @@ func TestAcquire_VerificationFailure_RemovesFile(t *testing.T) {
 }
 
 func TestAcquire_NoSidecar_NonGitHubHost_Fails(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/InRelease":
 			_, _ = w.Write([]byte("content"))
@@ -289,18 +299,30 @@ func TestAcquire_NoSidecar_NonGitHubHost_Fails(t *testing.T) {
 }
 
 func TestAcquire_BadURIScheme_Fails(t *testing.T) {
-	input := repoConfigMessage() + acquireMessage("https://example.com/InRelease", "/tmp/x")
-	out := runMethod(t, input, nil)
+	for _, uri := range []string{
+		"https://example.com/InRelease",
+		"sigstore+http://example.com/InRelease",
+		"sigstore+http://raw.githubusercontent.com/octo-org/widgets/InRelease",
+		"sigstore+file:///etc/passwd",
+	} {
+		input := repoConfigMessage() + acquireMessage(uri, "/tmp/x")
+		out := runMethod(t, input, nil)
 
-	msgs := allMessages(t, out)
-	last := msgs[len(msgs)-1]
-	if last.Code != codeURIFailure {
-		t.Fatalf("code = %d, want %d", last.Code, codeURIFailure)
+		msgs := allMessages(t, out)
+		last := msgs[len(msgs)-1]
+		if last.Code != codeURIFailure {
+			t.Errorf("%s: code = %d, want %d", uri, last.Code, codeURIFailure)
+		}
+		for _, msg := range msgs {
+			if msg.Code == codeURIStart {
+				t.Errorf("%s: fetch started for a non-https URI", uri)
+			}
+		}
 	}
 }
 
 func TestAcquire_MultipleSourcesDispatchByURL(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, ".sigstore"):
 			_, _ = w.Write([]byte(`{"fake":"bundle"}`))
@@ -323,6 +345,7 @@ func TestAcquire_MultipleSourcesDispatchByURL(t *testing.T) {
 
 	var out bytes.Buffer
 	m := New(strings.NewReader(input), &out, nil)
+	m.dl.Client = insecureTestClient()
 	m.loadTrustedRoot = func(context.Context, string, *log.Logger) (root.TrustedMaterial, error) {
 		return &fakeTrustedMaterial{}, nil
 	}
@@ -357,8 +380,28 @@ func TestAcquire_MultipleSourcesDispatchByURL(t *testing.T) {
 	}
 }
 
+// redirectedTLSClient returns a client that sends requests for host to srv at
+// the TCP level (skipping certificate verification), so fetch.IsGitHubHost
+// (which only looks at the hostname) sees the genuine article while the
+// request is actually served locally.
+func redirectedTLSClient(srv *httptest.Server, host string) *http.Client {
+	serverAddr := strings.TrimPrefix(srv.URL, "https://")
+	return &http.Client{
+		Timeout: 10 * time.Second,
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+				if strings.HasPrefix(addr, host+":") {
+					addr = serverAddr
+				}
+				return (&net.Dialer{}).DialContext(ctx, network, addr)
+			},
+		},
+	}
+}
+
 func TestAcquire_ZeroConfig_GitHubHost_Succeeds(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, ".sigstore"):
 			_, _ = w.Write([]byte(`{"fake":"bundle"}`))
@@ -368,25 +411,10 @@ func TestAcquire_ZeroConfig_GitHubHost_Succeeds(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	// Redirects the real hostname raw.githubusercontent.com to the local
-	// test server at the TCP level, so fetch.IsGitHubHost (which only
-	// looks at the hostname) sees the genuine article while the request is
-	// actually served locally.
-	serverAddr := strings.TrimPrefix(srv.URL, "http://")
-	client := &http.Client{
-		Timeout: 10 * time.Second,
-		Transport: &http.Transport{
-			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-				if strings.HasPrefix(addr, "raw.githubusercontent.com:") {
-					addr = serverAddr
-				}
-				return (&net.Dialer{}).DialContext(ctx, network, addr)
-			},
-		},
-	}
+	client := redirectedTLSClient(srv, "raw.githubusercontent.com")
 
 	destFile := filepath.Join(t.TempDir(), "InRelease")
-	uri := "sigstore+http://raw.githubusercontent.com/octo-org/widgets/InRelease"
+	uri := "sigstore+https://raw.githubusercontent.com/octo-org/widgets/InRelease"
 
 	// A bare, empty 601 Configuration -- no Enforce/Sources at all.
 	input := configMessage() + acquireMessage(uri, destFile)
@@ -420,7 +448,7 @@ func TestAcquire_ZeroConfig_GitHubHost_Succeeds(t *testing.T) {
 }
 
 func TestMethod_ZeroConfigGitHubPagesURL(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, ".sigstore"):
 			_, _ = w.Write([]byte(`{"fake":"bundle"}`))
@@ -430,21 +458,10 @@ func TestMethod_ZeroConfigGitHubPagesURL(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	serverAddr := strings.TrimPrefix(srv.URL, "http://")
-	client := &http.Client{
-		Timeout: 10 * time.Second,
-		Transport: &http.Transport{
-			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-				if strings.HasPrefix(addr, "octo-org.github.io:") {
-					addr = serverAddr
-				}
-				return (&net.Dialer{}).DialContext(ctx, network, addr)
-			},
-		},
-	}
+	client := redirectedTLSClient(srv, "octo-org.github.io")
 
 	destFile := filepath.Join(t.TempDir(), "InRelease")
-	uri := "sigstore+http://octo-org.github.io/widgets/InRelease"
+	uri := "sigstore+https://octo-org.github.io/widgets/InRelease"
 
 	input := configMessage() + acquireMessage(uri, destFile)
 
@@ -508,7 +525,7 @@ func TestHandleConfiguration_InvalidPolicy_RecordsError(t *testing.T) {
 }
 
 func TestAcquire_TransientFailure_SendsTransientHeader(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "busy", http.StatusTooManyRequests)
 	}))
 	defer srv.Close()
@@ -533,7 +550,7 @@ func TestAcquire_TransientFailure_SendsTransientHeader(t *testing.T) {
 }
 
 func TestAcquire_PermanentFailure_NoTransientHeader(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 	}))
 	defer srv.Close()
@@ -555,7 +572,7 @@ func TestAcquire_PermanentFailure_NoTransientHeader(t *testing.T) {
 }
 
 func TestAcquire_StreamArtifact(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, ".sigstore"):
 			_, _ = w.Write([]byte(`{"fake":"bundle"}`))
@@ -576,6 +593,7 @@ func TestAcquire_StreamArtifact(t *testing.T) {
 
 	var out bytes.Buffer
 	m := New(strings.NewReader(input), &out, nil)
+	m.dl.Client = insecureTestClient()
 	m.loadTrustedRoot = func(context.Context, string, *log.Logger) (root.TrustedMaterial, error) {
 		return &fakeTrustedMaterial{}, nil
 	}
@@ -745,12 +763,75 @@ func TestOpenDebugLog(t *testing.T) {
 	logger = OpenDebugLog()
 	logger.Println("hello from env logger")
 
+	// A file destination is not created until privileges are dropped.
+	if _, err := os.Stat(logFile); !os.IsNotExist(err) {
+		t.Fatalf("log file exists before openDeferredLog: err=%v", err)
+	}
+
+	m := New(strings.NewReader(""), io.Discard, logger)
+	m.openDeferredLog()
+	t.Cleanup(m.closeLogger)
+	logger.Println("after open")
+
 	data, err := os.ReadFile(logFile)
 	if err != nil {
 		t.Fatalf("reading log: %v", err)
 	}
-	if !strings.Contains(string(data), "hello from env logger") {
-		t.Fatalf("log does not contain expected line: %q", string(data))
+	for _, want := range []string{"hello from env logger", "after open"} {
+		if !strings.Contains(string(data), want) {
+			t.Fatalf("log does not contain %q: %q", want, string(data))
+		}
+	}
+}
+
+func TestHandleConfiguration_EnvDebugLogOpenedAfterDropPrivs(t *testing.T) {
+	logFile := filepath.Join(t.TempDir(), "env-debug.log")
+	t.Setenv("APT_SIGSTORE_DEBUG", logFile)
+
+	var existedAtDrop bool
+	m := New(strings.NewReader(""), io.Discard, OpenDebugLog())
+	t.Cleanup(m.closeLogger)
+	m.dropPrivs = func(string, string) error {
+		_, err := os.Stat(logFile)
+		existedAtDrop = err == nil
+		return nil
+	}
+
+	msg := &aptmsg.Message{Code: codeConfiguration, Headers: []aptmsg.Header{aptmsg.H("Config-Item", "APT::Sandbox::User=_apt")}}
+	if err := m.handleConfiguration(msg); err != nil {
+		t.Fatalf("handleConfiguration: %v", err)
+	}
+	if existedAtDrop {
+		t.Fatal("debug log file was created before dropPrivs ran")
+	}
+	if _, err := os.Stat(logFile); err != nil {
+		t.Fatalf("debug log file missing after configuration: %v", err)
+	}
+}
+
+func TestHandleConfiguration_ReplacingLoggerClosesPreviousFile(t *testing.T) {
+	dir := t.TempDir()
+	first := filepath.Join(dir, "first.log")
+	t.Setenv("APT_SIGSTORE_DEBUG", first)
+
+	m := New(strings.NewReader(""), io.Discard, OpenDebugLog())
+	t.Cleanup(m.closeLogger)
+	m.dropPrivs = func(string, string) error { return nil }
+	d := m.logger.Writer().(*deferredLog)
+
+	msg := &aptmsg.Message{Code: codeConfiguration, Headers: []aptmsg.Header{
+		aptmsg.H("Config-Item", "Acquire::sigstore::Enforce::Repo::Owner=octo-org"),
+		aptmsg.H("Config-Item", "Acquire::sigstore::Enforce::Repo::Name=widgets"),
+		aptmsg.H("Config-Item", "Acquire::sigstore::Debug=true"),
+		aptmsg.H("Config-Item", "Acquire::sigstore::DebugLog="+filepath.Join(dir, "second.log")),
+	}}
+	if err := m.handleConfiguration(msg); err != nil {
+		t.Fatalf("handleConfiguration: %v", err)
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.f != nil {
+		t.Fatal("env-opened debug log file was not closed when the logger was replaced")
 	}
 }
 
@@ -797,7 +878,10 @@ func TestCreateLogger_FallbackOnOpenError(t *testing.T) {
 		os.Stderr = oldStderr
 	}()
 
-	logger := createLogger("relative/path.log", "")
+	logger, closer := createLogger("relative/path.log", "")
+	if closer != nil {
+		t.Fatal("expected no closer for the stderr fallback")
+	}
 	if logger == nil {
 		t.Fatal("expected fallback logger, got nil")
 	}
@@ -1030,7 +1114,7 @@ func TestDropPrivileges_NonRoot(t *testing.T) {
 }
 
 func TestAcquire_TrustedRootWarning_Emits101Log(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 	}))
 	defer srv.Close()
@@ -1041,6 +1125,7 @@ func TestAcquire_TrustedRootWarning_Emits101Log(t *testing.T) {
 
 	var out bytes.Buffer
 	m := New(strings.NewReader(input), &out, nil)
+	m.dl.Client = insecureTestClient()
 	m.loadTrustedRoot = func(_ context.Context, _ string, logger *log.Logger) (root.TrustedMaterial, error) {
 		logger.Printf("warning: TUF trusted root refresh failed; falling back to cached trusted root")
 		return &fakeTrustedMaterial{}, nil

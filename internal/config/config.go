@@ -299,8 +299,9 @@ func parseEnforce(m map[string]string, base string) (Enforce, bool, error) {
 }
 
 // parseSources groups every Acquire::sigstore::Sources::<name>::* key by
-// <name> and parses each group into a ScopedEnforce, sorted by name for
-// deterministic dispatch order regardless of map iteration order.
+// <name> and parses each group into a ScopedEnforce, sorted by longest Match
+// first, then by name, so dispatch is deterministic regardless of map
+// iteration order.
 func parseSources(items map[string]string) ([]ScopedEnforce, error) {
 	groups := map[string]map[string]string{}
 	for k, v := range items {

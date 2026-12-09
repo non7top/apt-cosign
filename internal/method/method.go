@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 
 	"apt-cosign/internal/aptmsg"
@@ -79,37 +80,108 @@ func openSafeLogFile(path string) (*os.File, error) {
 	return f, nil
 }
 
-func createLogger(dest, defaultPath string) *log.Logger {
+func stderrLogger() *log.Logger {
+	return log.New(os.Stderr, "apt-cosign: ", log.LstdFlags|log.Lmicroseconds)
+}
+
+func isStderrDest(dest string) bool {
+	return dest == "stderr" || dest == "-"
+}
+
+func debugLogPath(dest, defaultPath string) string {
+	if !config.IsTrue(dest) {
+		return dest
+	}
+	if defaultPath != "" {
+		return defaultPath
+	}
+	return filepath.Join(config.DefaultCacheDir, "debug.log")
+}
+
+// createLogger opens the logger for dest. The returned closer is nil unless
+// the logger owns a file.
+func createLogger(dest, defaultPath string) (*log.Logger, io.Closer) {
 	dest = strings.TrimSpace(dest)
-	if dest == "stderr" || dest == "-" {
-		return log.New(os.Stderr, "apt-cosign: ", log.LstdFlags|log.Lmicroseconds)
+	if isStderrDest(dest) {
+		return stderrLogger(), nil
 	}
-	path := dest
-	if config.IsTrue(path) {
-		if defaultPath != "" {
-			path = defaultPath
-		} else {
-			path = filepath.Join(config.DefaultCacheDir, "debug.log")
-		}
-	}
+	path := debugLogPath(dest, defaultPath)
 	f, err := openSafeLogFile(path)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "apt-cosign: failed to open debug log %q (%v); falling back to stderr\n", path, err)
-		return log.New(os.Stderr, "apt-cosign: ", log.LstdFlags|log.Lmicroseconds)
+		return stderrLogger(), nil
 	}
-	return log.New(f, "", log.LstdFlags|log.Lmicroseconds)
+	return log.New(f, "", log.LstdFlags|log.Lmicroseconds), f
 }
 
-// OpenDebugLog opens the debug logger. Logging is disabled by default to
+const maxDeferredLogBytes = 64 << 10
+
+// deferredLog buffers log lines in memory until open is called, so a
+// file-backed debug log is created by the sandbox user and not by root.
+type deferredLog struct {
+	mu   sync.Mutex
+	path string
+	buf  bytes.Buffer
+	f    *os.File
+}
+
+func (d *deferredLog) Write(p []byte) (int, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.f != nil {
+		return d.f.Write(p)
+	}
+	if d.buf.Len()+len(p) <= maxDeferredLogBytes {
+		d.buf.Write(p)
+	}
+	return len(p), nil
+}
+
+func (d *deferredLog) open() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.f != nil {
+		return nil
+	}
+	f, err := openSafeLogFile(d.path)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(d.buf.Bytes()); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("writing buffered debug log lines: %w", err)
+	}
+	d.buf.Reset()
+	d.f = f
+	return nil
+}
+
+func (d *deferredLog) Close() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.f == nil {
+		return nil
+	}
+	err := d.f.Close()
+	d.f = nil
+	return err
+}
+
+// OpenDebugLog returns the debug logger. Logging is disabled by default to
 // avoid unconditional writes to world-visible directories; it can be enabled
 // via the APT_SIGSTORE_DEBUG environment variable (set to "1", "true",
 // "stderr", or a file path) or via Acquire::sigstore::Debug in apt config.
+// A file destination is not created until the Method has dropped privileges.
 func OpenDebugLog() *log.Logger {
-	env := os.Getenv("APT_SIGSTORE_DEBUG")
+	env := strings.TrimSpace(os.Getenv("APT_SIGSTORE_DEBUG"))
 	if env == "" {
 		return log.New(io.Discard, "", 0)
 	}
-	return createLogger(env, filepath.Join(config.DefaultCacheDir, "debug.log"))
+	if isStderrDest(env) {
+		return stderrLogger()
+	}
+	d := &deferredLog{path: debugLogPath(env, filepath.Join(config.DefaultCacheDir, "debug.log"))}
+	return log.New(d, "", log.LstdFlags|log.Lmicroseconds)
 }
 
 // Method runs the apt acquire-method protocol loop over the given streams.
@@ -118,6 +190,8 @@ type Method struct {
 	out    *aptmsg.Writer
 	dl     *fetch.Downloader
 	logger *log.Logger
+	// logCloser is the file behind logger, if any; closed when logger is replaced.
+	logCloser io.Closer
 
 	configItems map[string]string
 	policy      *config.Policy
@@ -254,6 +328,7 @@ func (m *Method) handleConfiguration(msg *aptmsg.Message) error {
 	if err := m.DropPrivsOrDie(); err != nil {
 		return err
 	}
+	m.openDeferredLog()
 
 	policy, err := config.FromItems(m.configItems)
 	if err != nil {
@@ -269,10 +344,33 @@ func (m *Method) handleConfiguration(msg *aptmsg.Message) error {
 		if dest == "" {
 			dest = defaultPath
 		}
-		m.logger = createLogger(dest, defaultPath)
+		m.closeLogger()
+		m.logger, m.logCloser = createLogger(dest, defaultPath)
 		m.logger.Printf("debug logging enabled (dest: %s)", dest)
 	}
 	return nil
+}
+
+func (m *Method) closeLogger() {
+	if m.logCloser != nil {
+		_ = m.logCloser.Close()
+		m.logCloser = nil
+	}
+}
+
+// openDeferredLog creates the file behind a logger from OpenDebugLog; it
+// must run after privileges are dropped.
+func (m *Method) openDeferredLog() {
+	d, ok := m.logger.Writer().(*deferredLog)
+	if !ok {
+		return
+	}
+	if err := d.open(); err != nil {
+		fmt.Fprintf(os.Stderr, "apt-cosign: failed to open debug log %q (%v); falling back to stderr\n", d.path, err)
+		m.logger = stderrLogger()
+		return
+	}
+	m.logCloser = d
 }
 
 func (m *Method) handleAcquire(ctx context.Context, msg *aptmsg.Message) {
@@ -408,14 +506,21 @@ func (m *Method) acquire(ctx context.Context, uri, filename string) error {
 // When finalURL differs from targetURL (e.g. redirect to a mirror), candidateBundles
 // checks finalURL's sidecar first to prevent mirror desynchronization.
 func (m *Method) candidateBundles(ctx context.Context, target *url.URL, targetURL, finalURL, sha256Hex string, enforce *config.Enforce) (bundles [][]byte, source string, err error) {
+	targetSidecarURL, err := fetch.BundleURL(targetURL, m.policy.BundleExtension)
+	if err != nil {
+		return nil, "", err
+	}
+
 	var sidecarURLs []string
 	if finalURL != "" && finalURL != targetURL {
 		finalParsed, perr := url.Parse(finalURL)
 		if perr == nil && finalParsed.RawQuery == "" {
-			sidecarURLs = append(sidecarURLs, fetch.BundleURL(finalURL, m.policy.BundleExtension))
+			if finalSidecarURL, berr := fetch.BundleURL(finalURL, m.policy.BundleExtension); berr == nil {
+				sidecarURLs = append(sidecarURLs, finalSidecarURL)
+			}
 		}
 	}
-	sidecarURLs = append(sidecarURLs, fetch.BundleURL(targetURL, m.policy.BundleExtension))
+	sidecarURLs = append(sidecarURLs, targetSidecarURL)
 
 	var lastErr error
 	for _, sidecarURL := range sidecarURLs {
@@ -432,7 +537,6 @@ func (m *Method) candidateBundles(ctx context.Context, target *url.URL, targetUR
 		return nil, "", err
 	}
 
-	targetSidecarURL := fetch.BundleURL(targetURL, m.policy.BundleExtension)
 	if !fetch.IsGitHubHost(target) {
 		return nil, "", fmt.Errorf("no sidecar bundle at %s: %w", targetSidecarURL, lastErr)
 	}

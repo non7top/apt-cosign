@@ -13,8 +13,10 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -34,6 +36,9 @@ const (
 	// public OAuth client ID with no client secret.
 	defaultOIDCIssuer   = "https://oauth2.sigstore.dev/auth"
 	defaultOIDCClientID = "sigstore"
+
+	idTokenRequestTimeout   = 30 * time.Second
+	maxIDTokenResponseBytes = 1 << 20
 )
 
 func main() {
@@ -183,7 +188,7 @@ func githubActionsIDToken() (token string, ok bool, err error) {
 	req.Header.Set("Authorization", "Bearer "+reqToken)
 	req.Header.Set("Accept", "application/json; api-version=2.0")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := (&http.Client{Timeout: idTokenRequestTimeout}).Do(req)
 	if err != nil {
 		return "", true, fmt.Errorf("requesting GitHub Actions OIDC token: %w", err)
 	}
@@ -195,8 +200,11 @@ func githubActionsIDToken() (token string, ok bool, err error) {
 	var parsed struct {
 		Value string `json:"value"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxIDTokenResponseBytes)).Decode(&parsed); err != nil {
 		return "", true, fmt.Errorf("decoding GitHub Actions OIDC token response: %w", err)
+	}
+	if parsed.Value == "" {
+		return "", true, errors.New("GitHub Actions OIDC token response has no token value")
 	}
 	return parsed.Value, true, nil
 }

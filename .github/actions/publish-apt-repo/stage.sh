@@ -60,13 +60,18 @@ stage_one() {
     packages_xz_sha256=$(sha256sum Packages.xz | cut -d' ' -f1)
     packages_xz_size=$(wc -c < Packages.xz)
     description=$(echo "$DESCRIPTION" | sed "s/%CODENAME%/$codename/g")
+    architectures=$(sed -n 's/^Architecture: //p' Packages | sort -u | tr '\n' ' ' | sed 's/ $//')
+    [ -n "$architectures" ] || {
+      echo "stage.sh: no Architecture field in $dir/Packages" >&2
+      exit 1
+    }
 
     cat > InRelease <<EOF
 Origin: ${ORIGIN}
 Label: ${ORIGIN}
 Suite: stable
 Codename: ${codename}
-Architectures: amd64
+Architectures: ${architectures}
 Components: main
 Description: ${description}
 Date: $(date -u -R)
