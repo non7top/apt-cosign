@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"os/user"
-	"path/filepath"
 	"strconv"
 	"syscall"
 )
@@ -34,14 +33,11 @@ func dropPrivileges(username, cacheDir string) error {
 		return fmt.Errorf("invalid gid %q for user %s: %w", u.Gid, username, err)
 	}
 
-	// Prepare cache directory and existing log file ownership while still root
-	// so the unprivileged user can write to them.
+	// Hand the cache directory (including leftovers from root-owned runs) to
+	// the unprivileged user while still root.
 	if cacheDir != "" {
-		_ = os.MkdirAll(cacheDir, 0700)
-		_ = os.Chown(cacheDir, uid, gid)
-		debugLog := filepath.Join(cacheDir, "debug.log")
-		if info, err := os.Lstat(debugLog); err == nil && info.Mode().IsRegular() {
-			_ = os.Chown(debugLog, uid, gid)
+		if err := prepareCacheDir(cacheDir, uid, gid); err != nil {
+			return err
 		}
 	}
 
