@@ -211,6 +211,13 @@ version of these steps, not just documentation:
    no sidecar bundle, the method also falls back to GitHub's native
    Artifact Attestations API for GitHub-hosted URLs.
 
+Other repos can reuse the same steps through the composite actions in this
+repo, `non7top/apt-cosign/.github/actions/fetch-apt-cosign-sign` and
+`non7top/apt-cosign/.github/actions/publish-apt-repo`. Pin them to `@v0` to
+follow compatible releases (the tag moves to each new `0.x` release, and while
+the project is `0.x` a minor release may change an action's inputs), or to an
+exact tag such as `@v0.9.0` for reproducible builds.
+
 ## Building it yourself
 
 Everything builds in a pinned, non-root Docker container - no local Go

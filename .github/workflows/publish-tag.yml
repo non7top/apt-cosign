@@ -1,0 +1,74 @@
+name: publish-tag
+
+# Keeps the moving major tag (v0) on the newest vX.Y.Z release of that major,
+# so consumers pinning the composite actions to `@v0` receive compatible
+# updates without editing their workflows. A missed move leaves them on old
+# code with no error anywhere.
+on:
+  push:
+    tags:
+      # Matches vX.Y.Z release tags only: not prereleases, and not the bare
+      # `v0` this workflow pushes. Tags pushed with GITHUB_TOKEN do not
+      # trigger this, so release.yml also calls it directly.
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+  workflow_call:
+    inputs:
+      release-tag:
+        description: The vX.Y.Z release tag whose major tag should follow it.
+        required: true
+        type: string
+  # Backfill for a release that predates this workflow, or a missed move.
+  workflow_dispatch:
+    inputs:
+      release-tag:
+        description: The vX.Y.Z release tag whose major tag should follow it.
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+# Two releases in quick succession would otherwise race to force-push the
+# same major tag.
+concurrency: publish-tag
+
+jobs:
+  move-major-tag:
+    runs-on: ubuntu-latest
+    steps:
+      # Full history and all tags: the commit comes from the release tag
+      # itself, not from the event that started this run, and the newest-tag
+      # check below needs every tag of the major.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Point the major tag at this release
+        shell: bash
+        env:
+          # `inputs` is empty on the push trigger, where the ref is the tag.
+          RELEASE_TAG: ${{ inputs.release-tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+
+          if ! [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::$RELEASE_TAG is not a vX.Y.Z release tag"
+            exit 1
+          fi
+          major="${RELEASE_TAG%%.*}"
+          sha=$(git rev-list -n 1 "refs/tags/$RELEASE_TAG")
+
+          # Never move the major tag backwards: a backfill of an old release
+          # or an out-of-order run must not regress it.
+          newest=$(git tag --list "$major.*" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          if [ "$newest" != "$RELEASE_TAG" ]; then
+            echo "::notice::$RELEASE_TAG is not the newest $major release ($newest is); leaving $major alone"
+            exit 0
+          fi
+
+          # Lightweight tag, like release-please's own: needs no committer identity.
+          git tag -f "$major" "$sha"
+          git push -f origin "refs/tags/$major"
+
+          echo "\`$major\` -> \`$sha\` (from \`$RELEASE_TAG\`)" >> "$GITHUB_STEP_SUMMARY"
