@@ -745,12 +745,75 @@ func TestOpenDebugLog(t *testing.T) {
 	logger = OpenDebugLog()
 	logger.Println("hello from env logger")
 
+	// A file destination is not created until privileges are dropped.
+	if _, err := os.Stat(logFile); !os.IsNotExist(err) {
+		t.Fatalf("log file exists before openDeferredLog: err=%v", err)
+	}
+
+	m := New(strings.NewReader(""), io.Discard, logger)
+	m.openDeferredLog()
+	t.Cleanup(m.closeLogger)
+	logger.Println("after open")
+
 	data, err := os.ReadFile(logFile)
 	if err != nil {
 		t.Fatalf("reading log: %v", err)
 	}
-	if !strings.Contains(string(data), "hello from env logger") {
-		t.Fatalf("log does not contain expected line: %q", string(data))
+	for _, want := range []string{"hello from env logger", "after open"} {
+		if !strings.Contains(string(data), want) {
+			t.Fatalf("log does not contain %q: %q", want, string(data))
+		}
+	}
+}
+
+func TestHandleConfiguration_EnvDebugLogOpenedAfterDropPrivs(t *testing.T) {
+	logFile := filepath.Join(t.TempDir(), "env-debug.log")
+	t.Setenv("APT_SIGSTORE_DEBUG", logFile)
+
+	var existedAtDrop bool
+	m := New(strings.NewReader(""), io.Discard, OpenDebugLog())
+	t.Cleanup(m.closeLogger)
+	m.dropPrivs = func(string, string) error {
+		_, err := os.Stat(logFile)
+		existedAtDrop = err == nil
+		return nil
+	}
+
+	msg := &aptmsg.Message{Code: codeConfiguration, Headers: []aptmsg.Header{aptmsg.H("Config-Item", "APT::Sandbox::User=_apt")}}
+	if err := m.handleConfiguration(msg); err != nil {
+		t.Fatalf("handleConfiguration: %v", err)
+	}
+	if existedAtDrop {
+		t.Fatal("debug log file was created before dropPrivs ran")
+	}
+	if _, err := os.Stat(logFile); err != nil {
+		t.Fatalf("debug log file missing after configuration: %v", err)
+	}
+}
+
+func TestHandleConfiguration_ReplacingLoggerClosesPreviousFile(t *testing.T) {
+	dir := t.TempDir()
+	first := filepath.Join(dir, "first.log")
+	t.Setenv("APT_SIGSTORE_DEBUG", first)
+
+	m := New(strings.NewReader(""), io.Discard, OpenDebugLog())
+	t.Cleanup(m.closeLogger)
+	m.dropPrivs = func(string, string) error { return nil }
+	d := m.logger.Writer().(*deferredLog)
+
+	msg := &aptmsg.Message{Code: codeConfiguration, Headers: []aptmsg.Header{
+		aptmsg.H("Config-Item", "Acquire::sigstore::Enforce::Repo::Owner=octo-org"),
+		aptmsg.H("Config-Item", "Acquire::sigstore::Enforce::Repo::Name=widgets"),
+		aptmsg.H("Config-Item", "Acquire::sigstore::Debug=true"),
+		aptmsg.H("Config-Item", "Acquire::sigstore::DebugLog="+filepath.Join(dir, "second.log")),
+	}}
+	if err := m.handleConfiguration(msg); err != nil {
+		t.Fatalf("handleConfiguration: %v", err)
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.f != nil {
+		t.Fatal("env-opened debug log file was not closed when the logger was replaced")
 	}
 }
 
@@ -797,7 +860,10 @@ func TestCreateLogger_FallbackOnOpenError(t *testing.T) {
 		os.Stderr = oldStderr
 	}()
 
-	logger := createLogger("relative/path.log", "")
+	logger, closer := createLogger("relative/path.log", "")
+	if closer != nil {
+		t.Fatal("expected no closer for the stderr fallback")
+	}
 	if logger == nil {
 		t.Fatal("expected fallback logger, got nil")
 	}
