@@ -275,6 +275,22 @@ discards `InRelease`'s Origin/Label/Suite/Codename/Version fields for a
 plain, unsigned `[trusted=yes]` HTTP source with no custom method at all
 gets the exact same treatment.
 
+On apt 3.x an interactive `apt update` (a pseudo-tty; not through a pipe)
+also ends with `Notice: Some sources can be modernized. Run 'apt modernize-sources'
+to do so.` for a one-line source without `Signed-By`. A deb822 `.sources`
+entry does not help: without `Signed-By` it prints a "Missing Signed-By"
+notice instead, and these repos have no key to point at. The notice is only
+noise; to hide it, set this apt option (checked on apt 3.2.1 on
+resolute/26.04):
+
+```
+APT::Get::Update::SourceListWarnings::SignedBy "false";
+```
+
+It is global, so it also hides the warning for every other source on the
+machine, which is why the package does not install it for you. Put it in a
+file under `/etc/apt/apt.conf.d/` if you want it.
+
 There's no clean fix available today, either: apt's method protocol gives
 a method no way to hand back a trust verdict apt's own status line would
 reflect, and the only real override (`gpgvcommand`) is a single global
