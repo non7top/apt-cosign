@@ -106,6 +106,23 @@ func TestFetchToFile(t *testing.T) {
 	}
 }
 
+func TestFetchToFile_TruncatedBody_RemovesPartialFile(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "1000")
+		_, _ = w.Write([]byte("only a few bytes"))
+	}))
+	defer srv.Close()
+
+	dest := filepath.Join(t.TempDir(), "out")
+	d := NewDownloader()
+	if _, _, _, err := d.FetchToFile(context.Background(), srv.URL, dest); err == nil {
+		t.Fatal("expected an error for a truncated body")
+	}
+	if _, err := os.Stat(dest); !os.IsNotExist(err) {
+		t.Fatalf("partial file left behind: stat err = %v", err)
+	}
+}
+
 func TestFetchToFile_404(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)

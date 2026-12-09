@@ -88,7 +88,8 @@ func NewDownloader() *Downloader {
 
 // FetchToFile GETs url and streams the response body into destPath,
 // returning the size, hex-encoded SHA-256 digest of what was written,
-// and the final URL after following redirects.
+// and the final URL after following redirects. A partial destPath is removed
+// if the download or the final flush fails.
 // destPath's parent directory must already exist (APT creates lists/partial
 // and archives/partial itself).
 func (d *Downloader) FetchToFile(ctx context.Context, rawURL, destPath string) (size int64, sha256Hex string, finalURL string, err error) {
@@ -102,12 +103,18 @@ func (d *Downloader) FetchToFile(ctx context.Context, rawURL, destPath string) (
 	if err != nil {
 		return 0, "", "", fmt.Errorf("fetch: creating %s: %w", destPath, err)
 	}
-	defer f.Close()
 
 	h := sha256.New()
 	n, err := io.Copy(io.MultiWriter(f, h), body)
 	if err != nil {
-		return 0, "", "", fmt.Errorf("fetch: downloading %s: %w", rawURL, err)
+		err = fmt.Errorf("fetch: downloading %s: %w", rawURL, err)
+	}
+	if cerr := f.Close(); cerr != nil && err == nil {
+		err = fmt.Errorf("fetch: writing %s: %w", destPath, cerr)
+	}
+	if err != nil {
+		_ = os.Remove(destPath)
+		return 0, "", "", err
 	}
 	resolved := rawURL
 	if respURL != nil {
