@@ -57,6 +57,9 @@ dpkg-scanpackages . /dev/null > Packages
 gzip -9 -k -f Packages
 xz -9 -k -f Packages
 
+architectures=$(sed -n 's/^Architecture: //p' Packages | sort -u | tr '\n' ' ' | sed 's/ $//')
+[ -n "$architectures" ] || { echo "build-apt-repo.sh: no Architecture field in Packages" >&2; exit 1; }
+
 packages_sha256=$(sha256sum Packages | cut -d' ' -f1)
 packages_size=$(wc -c < Packages)
 packages_gz_sha256=$(sha256sum Packages.gz | cut -d' ' -f1)
@@ -69,7 +72,7 @@ Origin: apt-cosign
 Label: apt-cosign
 Suite: stable
 Codename: stable
-Architectures: amd64
+Architectures: ${architectures}
 Components: main
 Description: apt-cosign demo repository (sigstore-verified, no GPG signature -- see README)
 Date: $(date -u -R)
