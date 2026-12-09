@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.9.1](https://github.com/non7top/apt-cosign/compare/v0.9.0...v0.9.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* close/cleanup gaps in FetchToFile, OIDC token request, InRelease architectures, Sources docs ([2d9d939](https://github.com/non7top/apt-cosign/commit/2d9d939ba67a65c08e86942243a95a5de10b872d))
+* **fetch:** report close errors and remove the partial file when a download fails ([0da26f1](https://github.com/non7top/apt-cosign/commit/0da26f173c2801cea151ccedf16c487175f0a963))
+* **fetch:** require https, restrict owner/repo derivation to repo hosts, keep query strings in bundle URLs ([007e479](https://github.com/non7top/apt-cosign/commit/007e479e390049b58dacdf8630ce5760c6f70a0f))
+* **method:** open file-backed debug log after dropping privileges ([eac1727](https://github.com/non7top/apt-cosign/commit/eac1727937dc66121f09067d4e6f651a5da623ae))
+* **privs:** chown the cache dir race-free and recursively before dropping privileges ([fc2265c](https://github.com/non7top/apt-cosign/commit/fc2265c08e4263f79e2cf776d76a02e0e4869cd1))
+* **privs:** set no_new_privs on all threads, check root gid and saved ids, fail closed off Linux ([dd36d0d](https://github.com/non7top/apt-cosign/commit/dd36d0d195fe6b517f74d67e406aa89f876e976d))
+* **repo:** derive InRelease Architectures from the staged Packages index ([4e5180b](https://github.com/non7top/apt-cosign/commit/4e5180bcb9472870673bb40ffdcd3737264d3582))
+* **sign:** time out and bound the Actions OIDC token request, reject an empty token ([d4d77c4](https://github.com/non7top/apt-cosign/commit/d4d77c48d91bb2594bf7f69b37fa952662199522))
+
 ## [0.9.0](https://github.com/non7top/apt-cosign/compare/v0.8.2...v0.9.0) (2026-12-08)
 
 
