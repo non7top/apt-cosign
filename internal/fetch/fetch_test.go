@@ -32,11 +32,43 @@ func TestMapURI(t *testing.T) {
 	}
 }
 
+func TestMapURI_RejectsNonHTTPS(t *testing.T) {
+	for _, uri := range []string{
+		"sigstore+http://example.com/InRelease",
+		"sigstore+file:///etc/passwd",
+		"sigstore+ftp://example.com/InRelease",
+		"sigstore+HTTP://example.com/InRelease",
+		"sigstore+https:///InRelease",
+		"sigstore+example.com/InRelease",
+		"sigstore+",
+	} {
+		if got, err := MapURI(uri); err == nil {
+			t.Errorf("MapURI(%q) = %q, want an error", uri, got)
+		}
+	}
+}
+
 func TestBundleURL(t *testing.T) {
-	got := BundleURL("https://example.com/dists/stable/InRelease", ".sigstore")
-	want := "https://example.com/dists/stable/InRelease.sigstore"
-	if got != want {
-		t.Fatalf("got %q want %q", got, want)
+	cases := map[string]string{
+		"https://example.com/dists/stable/InRelease":                     "https://example.com/dists/stable/InRelease.sigstore",
+		"https://example.com/InRelease?token=abc":                        "https://example.com/InRelease.sigstore?token=abc",
+		"https://example.com/InRelease?token=abc#frag":                   "https://example.com/InRelease.sigstore?token=abc#frag",
+		"https://example.com/a%20b/InRelease":                            "https://example.com/a%20b/InRelease.sigstore",
+		"https://example.com/dists/stable/InRelease?sig=x%2Fy&expires=1": "https://example.com/dists/stable/InRelease.sigstore?sig=x%2Fy&expires=1",
+	}
+	for target, want := range cases {
+		got, err := BundleURL(target, ".sigstore")
+		if err != nil {
+			t.Errorf("BundleURL(%q): %v", target, err)
+			continue
+		}
+		if got != want {
+			t.Errorf("BundleURL(%q) = %q, want %q", target, got, want)
+		}
+	}
+
+	if _, err := BundleURL("https://exa mple.com/x", ".sigstore"); err == nil {
+		t.Error("expected an error for an unparseable URL")
 	}
 }
 
@@ -170,6 +202,12 @@ func TestIsGitHubHost(t *testing.T) {
 		"https://a.b.github.io/o/r":                  false,
 		"https://octo-org.github.io.evil.com/o/r":    false,
 		"https://example.com/dists/stable/InRelease": false,
+		"https://GitHub.com/o/r":                     true,
+		"https://RAW.GitHubUserContent.com/o/r/x":    true,
+		"https://Octo-Org.GitHub.IO/widgets/x":       true,
+		"http://raw.githubusercontent.com/o/r/x":     false,
+		"http://octo-org.github.io/widgets/x":        false,
+		"file://github.com/o/r":                      false,
 	}
 	for raw, want := range cases {
 		u, err := url.Parse(raw)
@@ -202,6 +240,29 @@ func TestGitHubOwnerRepo(t *testing.T) {
 	u2, _ := url.Parse("https://example.com/")
 	if _, _, ok := GitHubOwnerRepo(u2); ok {
 		t.Fatal("expected ok=false for path with no segments")
+	}
+}
+
+func TestGitHubOwnerRepo_OnlyRepoHosts(t *testing.T) {
+	for _, raw := range []string{
+		"https://api.github.com/repos/octo-org/widgets",
+		"https://objects.githubusercontent.com/github-production-release-asset-2e65be/123/abc",
+		"https://release-assets.githubusercontent.com/github-production-release-asset/123/abc",
+		"http://raw.githubusercontent.com/octo-org/widgets/main/InRelease",
+		"https://example.com/octo-org/widgets",
+	} {
+		u, err := url.Parse(raw)
+		if err != nil {
+			t.Fatalf("parsing %q: %v", raw, err)
+		}
+		if owner, repo, ok := GitHubOwnerRepo(u); ok {
+			t.Errorf("GitHubOwnerRepo(%q) = %q/%q, want ok=false", raw, owner, repo)
+		}
+	}
+
+	u, _ := url.Parse("https://GitHub.com/octo-org/widgets/releases/download/v1/x.deb")
+	if owner, repo, ok := GitHubOwnerRepo(u); !ok || owner != "octo-org" || repo != "widgets" {
+		t.Errorf("mixed-case host: got owner=%q repo=%q ok=%v", owner, repo, ok)
 	}
 }
 

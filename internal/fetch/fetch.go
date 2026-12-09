@@ -29,21 +29,39 @@ const schemePrefix = "sigstore+"
 // apiBaseURL is the GitHub API base URL; overridden in tests.
 var apiBaseURL = "https://api.github.com"
 
-// MapURI converts an apt "sigstore+https://..." (or sigstore+http://) URI
-// into the real URI to fetch.
+// MapURI converts an apt "sigstore+https://..." URI into the real URI to
+// fetch. Only https is accepted: any other inner scheme would send the
+// target and its bundle over an unauthenticated channel.
 func MapURI(uri string) (string, error) {
 	if !strings.HasPrefix(uri, schemePrefix) {
 		return "", fmt.Errorf("fetch: URI %q does not use a sigstore+ scheme", uri)
 	}
-	return strings.TrimPrefix(uri, schemePrefix), nil
+	target := strings.TrimPrefix(uri, schemePrefix)
+	u, err := url.Parse(target)
+	if err != nil {
+		return "", fmt.Errorf("fetch: parsing %q: %w", target, err)
+	}
+	if u.Scheme != "https" || u.Host == "" {
+		return "", fmt.Errorf("fetch: URI %q must be sigstore+https://<host>/...", uri)
+	}
+	return target, nil
 }
 
 // BundleURL returns the sidecar signature-bundle URL for a target URL. This
 // mirrors the classic Debian detached-signature convention of publishing
 // Release next to Release.gpg: the bundle is fetched from the same host and
-// path, just with extension appended.
-func BundleURL(targetURL, extension string) string {
-	return targetURL + extension
+// path, just with extension appended to the path (a query string or fragment
+// stays where it is).
+func BundleURL(targetURL, extension string) (string, error) {
+	u, err := url.Parse(targetURL)
+	if err != nil {
+		return "", fmt.Errorf("fetch: parsing %q: %w", targetURL, err)
+	}
+	u.Path += extension
+	if u.RawPath != "" {
+		u.RawPath += extension
+	}
+	return u.String(), nil
 }
 
 // Downloader fetches targets and Sigstore material over HTTP(S).
@@ -243,29 +261,43 @@ func gitHubPagesOwner(host string) (string, bool) {
 	return owner, true
 }
 
-// IsGitHubHost reports whether u is a github.com, raw.githubusercontent.com,
-// api.github.com, or GitHub Pages (<owner>.github.io) endpoint.
+// IsGitHubHost reports whether u is an https github.com,
+// raw.githubusercontent.com, api.github.com, or GitHub Pages
+// (<owner>.github.io) endpoint. Other schemes never qualify, so a plaintext
+// URL cannot be handed a GitHub-derived policy.
 func IsGitHubHost(u *url.URL) bool {
-	switch u.Hostname() {
+	if u.Scheme != "https" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	switch host {
 	case "github.com", "raw.githubusercontent.com", "api.github.com",
 		"release-assets.githubusercontent.com", "objects.githubusercontent.com":
 		return true
 	}
-	_, ok := gitHubPagesOwner(u.Hostname())
+	_, ok := gitHubPagesOwner(host)
 	return ok
 }
 
-// GitHubOwnerRepo extracts an "owner/repo" pair from a github.com,
+// GitHubOwnerRepo extracts an "owner/repo" pair from an https github.com,
 // raw.githubusercontent.com (e.g. /OWNER/REPO/refs/heads/main/...), or
-// GitHub Pages (<owner>.github.io/<repo>/...) URL. ok is false if the path
-// doesn't carry enough segments.
+// GitHub Pages (<owner>.github.io/<repo>/...) URL. ok is false for any other
+// host (including the API and asset hosts, whose paths do not start with
+// owner/repo) and if the path doesn't carry enough segments.
 func GitHubOwnerRepo(u *url.URL) (owner, repo string, ok bool) {
+	if u.Scheme != "https" {
+		return "", "", false
+	}
+	host := strings.ToLower(u.Hostname())
 	segments := strings.Split(strings.TrimPrefix(u.Path, "/"), "/")
-	if pagesOwner, isPages := gitHubPagesOwner(u.Hostname()); isPages {
+	if pagesOwner, isPages := gitHubPagesOwner(host); isPages {
 		if len(segments) < 2 || segments[0] == "" {
 			return "", "", false
 		}
 		return pagesOwner, segments[0], true
+	}
+	if host != "github.com" && host != "raw.githubusercontent.com" {
+		return "", "", false
 	}
 	if len(segments) < 2 || segments[0] == "" || segments[1] == "" {
 		return "", "", false

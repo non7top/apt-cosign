@@ -506,14 +506,21 @@ func (m *Method) acquire(ctx context.Context, uri, filename string) error {
 // When finalURL differs from targetURL (e.g. redirect to a mirror), candidateBundles
 // checks finalURL's sidecar first to prevent mirror desynchronization.
 func (m *Method) candidateBundles(ctx context.Context, target *url.URL, targetURL, finalURL, sha256Hex string, enforce *config.Enforce) (bundles [][]byte, source string, err error) {
+	targetSidecarURL, err := fetch.BundleURL(targetURL, m.policy.BundleExtension)
+	if err != nil {
+		return nil, "", err
+	}
+
 	var sidecarURLs []string
 	if finalURL != "" && finalURL != targetURL {
 		finalParsed, perr := url.Parse(finalURL)
 		if perr == nil && finalParsed.RawQuery == "" {
-			sidecarURLs = append(sidecarURLs, fetch.BundleURL(finalURL, m.policy.BundleExtension))
+			if finalSidecarURL, berr := fetch.BundleURL(finalURL, m.policy.BundleExtension); berr == nil {
+				sidecarURLs = append(sidecarURLs, finalSidecarURL)
+			}
 		}
 	}
-	sidecarURLs = append(sidecarURLs, fetch.BundleURL(targetURL, m.policy.BundleExtension))
+	sidecarURLs = append(sidecarURLs, targetSidecarURL)
 
 	var lastErr error
 	for _, sidecarURL := range sidecarURLs {
@@ -530,7 +537,6 @@ func (m *Method) candidateBundles(ctx context.Context, target *url.URL, targetUR
 		return nil, "", err
 	}
 
-	targetSidecarURL := fetch.BundleURL(targetURL, m.policy.BundleExtension)
 	if !fetch.IsGitHubHost(target) {
 		return nil, "", fmt.Errorf("no sidecar bundle at %s: %w", targetSidecarURL, lastErr)
 	}
