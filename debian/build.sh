@@ -44,6 +44,10 @@ install -m 0755 "bin/apt-cosign-sign" "$STAGE/usr/bin/apt-cosign-sign"
 # location for exactly this (a template nothing should parse until a user
 # copies it themselves), and apt never scans it at all.
 install -m 0644 "debian/99sigstore-policy.example" "$STAGE/usr/share/doc/$PKG_NAME/examples/99sigstore-policy.example"
+install -m 0644 "debian/copyright" "$STAGE/usr/share/doc/$PKG_NAME/copyright"
+# The binaries statically link third-party modules whose licenses require
+# their text to travel with redistributed binaries.
+./debian/licenses.sh save "$STAGE/usr/share/doc/$PKG_NAME/third-party-licenses"
 install -m 0755 "debian/postinst" "$STAGE/DEBIAN/postinst"
 install -m 0755 "debian/postrm" "$STAGE/DEBIAN/postrm"
 

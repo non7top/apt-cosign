@@ -228,6 +228,14 @@ CI (`.github/workflows/build.yml`) runs the same steps on every push and
 uploads the built `.deb` as a workflow artifact; tagged releases attach it
 directly.
 
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE). The binaries statically link
+third-party Go modules (Apache-2.0, BSD-2-Clause, BSD-3-Clause and MIT); the
+`.deb` carries their license texts under
+`/usr/share/doc/apt-cosign/third-party-licenses/`. See
+[CONTRIBUTING.md](CONTRIBUTING.md) for the sign-off required on contributions.
+
 ## Prior art
 
 [apt-verify / apt-sigstore](https://blog.josefsson.org/tag/apt-verify/)
