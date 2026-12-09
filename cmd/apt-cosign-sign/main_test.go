@@ -57,6 +57,31 @@ func TestGitHubActionsIDToken_Success(t *testing.T) {
 	}
 }
 
+func TestGitHubActionsIDToken_EmptyValue_Fails(t *testing.T) {
+	for name, body := range map[string]string{
+		"empty value":   `{"value":""}`,
+		"missing value": `{}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(body))
+			}))
+			defer srv.Close()
+
+			t.Setenv("ACTIONS_ID_TOKEN_REQUEST_URL", srv.URL)
+			t.Setenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "runner-token")
+
+			tok, ok, err := githubActionsIDToken()
+			if !ok {
+				t.Fatal("expected ok=true (we are 'in Actions')")
+			}
+			if err == nil {
+				t.Fatalf("expected an error, got token %q", tok)
+			}
+		})
+	}
+}
+
 func TestGitHubActionsIDToken_ServerError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "nope", http.StatusForbidden)
