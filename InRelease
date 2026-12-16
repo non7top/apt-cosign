@@ -1,0 +1,12 @@
+Origin: apt-cosign
+Label: apt-cosign
+Suite: stable
+Codename: stable
+Architectures: amd64
+Components: main
+Description: apt-cosign demo repository (sigstore-verified, no GPG signature -- see README)
+Date: Wed, 16 Dec 2026 05:01:16 +0000
+SHA256:
+ f08af1a329361d3eaad163c8e325ececc42524915de44df6b00207e30388a974 984 Packages
+ 75a927f6dc09414c42953ac31d128bdcf2d9ebcff913a4d45d2791de1ec79c87 643 Packages.gz
+ 8be64612845c45ea7ba52ac28209a528302035cb1cfadc1e82886c3133a97005 736 Packages.xz
