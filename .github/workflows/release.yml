@@ -124,3 +124,15 @@ jobs:
           description: "apt-cosign demo repository (sigstore-verified, no GPG signature -- see README)"
           commit-message: "apt-repo: ${{ needs.check-release-tag.outputs.tag }}"
           github-token: ${{ secrets.GITHUB_TOKEN }}
+
+  # Moves the major tag (v0) only after the release assets exist, so `@v0`
+  # consumers never land on a release that failed to build. The tag
+  # release-please pushed with GITHUB_TOKEN cannot trigger publish-tag.yml's
+  # own `push: tags` trigger, hence the direct call.
+  move-major-tag:
+    needs: [check-release-tag, release]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish-tag.yml
+    with:
+      release-tag: ${{ needs.check-release-tag.outputs.tag }}

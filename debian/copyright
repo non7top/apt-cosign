@@ -1,0 +1,35 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: apt-cosign
+Source: https://github.com/non7top/apt-cosign
+
+Files: *
+Copyright: 2026 apt-cosign contributors
+License: Apache-2.0
+
+Files: usr/lib/apt/methods/sigstore+https usr/bin/apt-cosign-sign
+Copyright: the authors of the Go modules and the Go standard library linked into these binaries
+License: Apache-2.0 and BSD-2-clause and BSD-3-clause and Expat
+Comment: The binaries are statically linked. The license text and copyright
+ notice of each linked module are in /usr/share/doc/apt-cosign/third-party-licenses/.
+
+License: Apache-2.0
+ Licensed under the Apache License, Version 2.0 (the "License"); you may not
+ use this file except in compliance with the License. On Debian systems, the
+ full text of the Apache License, Version 2.0 is in
+ /usr/share/common-licenses/Apache-2.0.
+ .
+ Unless required by applicable law or agreed to in writing, software
+ distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+ WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+
+License: BSD-2-clause
+ See the license files of the matching modules in
+ /usr/share/doc/apt-cosign/third-party-licenses/.
+
+License: BSD-3-clause
+ See the license files of the matching modules in
+ /usr/share/doc/apt-cosign/third-party-licenses/.
+
+License: Expat
+ See the license files of the matching modules in
+ /usr/share/doc/apt-cosign/third-party-licenses/.

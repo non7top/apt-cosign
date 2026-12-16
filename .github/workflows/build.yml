@@ -27,6 +27,9 @@ jobs:
       - name: Test
         run: make test
 
+      - name: Dependency licenses
+        run: make licenses
+
       - name: Package (resolute/26.04 primary target)
         run: make package
 

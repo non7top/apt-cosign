@@ -211,6 +211,13 @@ version of these steps, not just documentation:
    no sidecar bundle, the method also falls back to GitHub's native
    Artifact Attestations API for GitHub-hosted URLs.
 
+Other repos can reuse the same steps through the composite actions in this
+repo, `non7top/apt-cosign/.github/actions/fetch-apt-cosign-sign` and
+`non7top/apt-cosign/.github/actions/publish-apt-repo`. Pin them to `@v0` to
+follow compatible releases (the tag moves to each new `0.x` release, and while
+the project is `0.x` a minor release may change an action's inputs), or to an
+exact tag such as `@v0.9.0` for reproducible builds.
+
 ## Building it yourself
 
 Everything builds in a pinned, non-root Docker container - no local Go
@@ -227,6 +234,14 @@ make matrix    # verifies the .deb installs cleanly on jammy/22.04, noble/24.04,
 CI (`.github/workflows/build.yml`) runs the same steps on every push and
 uploads the built `.deb` as a workflow artifact; tagged releases attach it
 directly.
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE). The binaries statically link
+third-party Go modules (Apache-2.0, BSD-2-Clause, BSD-3-Clause and MIT); the
+`.deb` carries their license texts under
+`/usr/share/doc/apt-cosign/third-party-licenses/`. See
+[CONTRIBUTING.md](CONTRIBUTING.md) for the sign-off required on contributions.
 
 ## Prior art
 
@@ -259,6 +274,22 @@ discards `InRelease`'s Origin/Label/Suite/Codename/Version fields for a
 `apt-cosign/stable`. Confirmed this isn't sigstore-specific either - a
 plain, unsigned `[trusted=yes]` HTTP source with no custom method at all
 gets the exact same treatment.
+
+On apt 3.x an interactive `apt update` (a pseudo-tty; not through a pipe)
+also ends with `Notice: Some sources can be modernized. Run 'apt modernize-sources'
+to do so.` for a one-line source without `Signed-By`. A deb822 `.sources`
+entry does not help: without `Signed-By` it prints a "Missing Signed-By"
+notice instead, and these repos have no key to point at. The notice is only
+noise; to hide it, set this apt option (checked on apt 3.2.1 on
+resolute/26.04):
+
+```
+APT::Get::Update::SourceListWarnings::SignedBy "false";
+```
+
+It is global, so it also hides the warning for every other source on the
+machine, which is why the package does not install it for you. Put it in a
+file under `/etc/apt/apt.conf.d/` if you want it.
 
 There's no clean fix available today, either: apt's method protocol gives
 a method no way to hand back a trust verdict apt's own status line would
