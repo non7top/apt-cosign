@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.2](https://github.com/non7top/apt-cosign/compare/v0.9.1...v0.9.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **deps:** bump github.com/sigstore/sigstore-go ([42fc7fe](https://github.com/non7top/apt-cosign/commit/42fc7fe2f5c41bc3fdc6d2c94e4dc2bfa9fe4aca))
+* **deps:** bump github.com/sigstore/sigstore-go from 1.4.1 to 1.4.2 in the go group ([0562518](https://github.com/non7top/apt-cosign/commit/0562518cab1f0c0f9d0088e4d20c4c090169abae))
+
 ## [0.9.1](https://github.com/non7top/apt-cosign/compare/v0.9.0...v0.9.1) (2026-12-16)
 
 
